@@ -5,7 +5,7 @@ import { Campaign } from "@/types/retail";
 export async function GET() {
   try {
     const db = readDatabase();
-    const env = getEnvironmentStatus();
+    const env = getEnvironmentStatus(db.shop);
     return NextResponse.json({
       campaigns: db.campaigns,
       shop: db.shop,

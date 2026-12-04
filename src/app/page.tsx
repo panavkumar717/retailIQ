@@ -1,513 +1,292 @@
-"use client";
-
-import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Package,
-  Boxes,
-  IndianRupee,
-  Clock,
-  AlertTriangle,
-  TrendingDown,
-  Wallet,
-  ShieldAlert,
+  Store,
   QrCode,
   Mic,
   Receipt,
-  Plus,
-  ArrowRight,
+  Clock,
   Sparkles,
+  Megaphone,
+  ArrowRight,
+  CheckCircle2,
+  ShieldCheck,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
 
-interface DashboardData {
-  shop: { name: string; ownerName: string };
-  summary: {
-    totalProducts: number;
-    availableStock: number;
-    todaysSales: number;
-    expiringSoonCount: number;
-    expiredCount: number;
-    lowStockCount: number;
-    totalStockValue: number;
-    potentialLossFromExpiry: number;
-  };
-  analytics: {
-    dailySales: Array<{ date: string; revenue: number; profit: number }>;
-    monthlySales: Array<{ month: string; revenue: number; profit: number }>;
-    categoryStock: Array<{ category: string; quantity: number; value: number }>;
-  };
-  suggestions: Array<{
-    id: string;
-    productName: string;
-    batchNumber: string;
-    daysRemaining: number;
-    suggestedDiscountPercent: number;
-    suggestedSellingPrice: number;
-    potentialLossAvoided: number;
-  }>;
-  expiryAlerts: Array<{
-    batchId: string;
-    productName: string;
-    batchNumber: string;
-    quantity: number;
-    unit: string;
-    daysRemaining: number;
-    valueAtRisk: number;
-  }>;
-  recentMovements: Array<{
-    id: string;
-    productName: string;
-    movementType: string;
-    quantityChange: number;
-    reason: string;
-    createdAt: string;
-  }>;
-}
+const WORKFLOW_STEPS = [
+  {
+    step: "01",
+    title: "Receive Stock Effortlessly",
+    desc: "Scan incoming product QR codes or simply speak item name, quantity, and price in English or Indian languages.",
+  },
+  {
+    step: "02",
+    title: "Track Every Batch & Expiry",
+    desc: "Keep separate expiry dates for every batch of the same product so nothing silently expires on the back shelf.",
+  },
+  {
+    step: "03",
+    title: "Deduct Sales from Bills",
+    desc: "Upload or snap a photo of customer bills to deduct sold items automatically using earliest-expiring batches first.",
+  },
+  {
+    step: "04",
+    title: "Clear Slow Stock & Promote",
+    desc: "Get timely clearance discount suggestions, build custom combo offers, and share festival posters on WhatsApp.",
+  },
+];
 
-function formatINR(value: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: value % 1 === 0 ? 0 : 2,
-  }).format(value);
-}
+const FEATURES = [
+  {
+    icon: Clock,
+    title: "Batch-Wise Expiry Alerts",
+    desc: "See what expires in 3, 7, 15, or 30 days along with the exact purchase value at risk.",
+  },
+  {
+    icon: Mic,
+    title: "Voice & QR Stock Intake",
+    desc: "Add new deliveries hands-free by voice or scan barcodes and generate custom batch QR labels.",
+  },
+  {
+    icon: Receipt,
+    title: "Bill Scanning & FIFO Deduction",
+    desc: "Prevent duplicate bills, review product matches, and automatically deduct earliest-expiring stock.",
+  },
+  {
+    icon: Sparkles,
+    title: "Smart Clearance & Combos",
+    desc: "Turn slow-moving stock into cash with profit-aware discount suggestions and custom combo bundles.",
+  },
+  {
+    icon: Megaphone,
+    title: "Festival Poster Builder",
+    desc: "Create clean Diwali, Ugadi, Sankranti, or custom sale posters with verified store prices.",
+  },
+  {
+    icon: QrCode,
+    title: "Live Customer Storefront",
+    desc: "Share your store's live catalog, discounts, and combo offers at /store with WhatsApp ordering.",
+  },
+];
 
-export default function DashboardPage() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [chartMode, setChartMode] = useState<"daily" | "monthly">("daily");
-
-  useEffect(() => {
-    fetch("/api/dashboard")
-      .then((res) => res.json())
-      .then((json) => setData(json))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="h-8 w-56 bg-bg-secondary rounded-lg animate-pulse" />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="retail-card h-24 animate-pulse bg-white" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="retail-card p-6 text-sm text-status-danger">
-        Could not load dashboard data. Please refresh the page.
-      </div>
-    );
-  }
-
-  const { summary, analytics, expiryAlerts, recentMovements, suggestions } = data;
-  const salesChartData =
-    chartMode === "daily" ? analytics.dailySales : analytics.monthlySales;
-
-  const kpiCards = [
-    {
-      label: "Total Products",
-      value: summary.totalProducts.toString(),
-      icon: Package,
-      tone: "default",
-    },
-    {
-      label: "Available Stock",
-      value: `${summary.availableStock} units`,
-      icon: Boxes,
-      tone: "default",
-    },
-    {
-      label: "Today's Sales",
-      value: formatINR(summary.todaysSales),
-      icon: IndianRupee,
-      tone: "success",
-    },
-    {
-      label: "Total Stock Value",
-      value: formatINR(summary.totalStockValue),
-      icon: Wallet,
-      tone: "default",
-    },
-    {
-      label: "Nearing Expiry",
-      value: `${summary.expiringSoonCount} batches`,
-      icon: Clock,
-      tone: summary.expiringSoonCount > 0 ? "warning" : "default",
-    },
-    {
-      label: "Expired Products",
-      value: `${summary.expiredCount} batches`,
-      icon: AlertTriangle,
-      tone: summary.expiredCount > 0 ? "danger" : "default",
-    },
-    {
-      label: "Low Stock Items",
-      value: `${summary.lowStockCount} items`,
-      icon: TrendingDown,
-      tone: summary.lowStockCount > 0 ? "warning" : "default",
-    },
-    {
-      label: "Potential Expiry Loss",
-      value: formatINR(summary.potentialLossFromExpiry),
-      icon: ShieldAlert,
-      tone: summary.potentialLossFromExpiry > 0 ? "danger" : "default",
-    },
-  ];
-
+export default function WelcomeLandingPage() {
   return (
-    <div className="space-y-6">
-      {/* Header + Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary tracking-tight">
-            {data.shop.name}
-          </h1>
-          <p className="text-sm text-ink-secondary mt-0.5">
-            Welcome back, {data.shop.ownerName}. Here is today&apos;s store overview.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/qr-scanner" className="retail-btn-secondary">
-            <QrCode className="w-4 h-4 text-accent-olive" />
-            <span>Scan QR</span>
-          </Link>
-          <Link href="/voice-entry" className="retail-btn-secondary">
-            <Mic className="w-4 h-4 text-accent-olive" />
-            <span>Voice Entry</span>
-          </Link>
-          <Link href="/bills-sales" className="retail-btn-secondary">
-            <Receipt className="w-4 h-4 text-accent-olive" />
-            <span>Upload Bill</span>
-          </Link>
-          <Link href="/inventory?add=1" className="retail-btn-primary">
-            <Plus className="w-4 h-4" />
-            <span>Add Product</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* 8 KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4">
-        {kpiCards.map((kpi) => {
-          const Icon = kpi.icon;
-          const iconColor =
-            kpi.tone === "danger"
-              ? "text-status-danger bg-status-danger-bg"
-              : kpi.tone === "warning"
-              ? "text-status-warning bg-status-warning-bg"
-              : kpi.tone === "success"
-              ? "text-status-success bg-status-success-bg"
-              : "text-accent-olive bg-accent-sage-soft";
-
-          return (
-            <div key={kpi.label} className="retail-card p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-ink-secondary">
-                  {kpi.label}
-                </span>
-                <div
-                  className={`w-7 h-7 rounded-md flex items-center justify-center ${iconColor}`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                </div>
-              </div>
-              <p className="text-lg sm:text-xl font-semibold text-ink-primary mt-2">
-                {kpi.value}
-              </p>
+    <div className="min-h-screen bg-bg-main text-ink-primary">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-white/95 border-b border-border-warm">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-accent-sage-soft border border-accent-sage/40 flex items-center justify-center text-accent-olive">
+              <Store className="w-5 h-5" />
             </div>
-          );
-        })}
-      </div>
-
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Sales Overview */}
-        <div className="retail-card p-5 lg:col-span-2">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
             <div>
-              <h2 className="text-base font-semibold text-ink-primary">
-                Sales Overview
-              </h2>
-              <p className="text-xs text-ink-secondary">
-                Revenue and gross profit from recorded sales
-              </p>
+              <span className="text-base font-semibold tracking-tight text-ink-primary">
+                Retail IQ
+              </span>
+              <span className="hidden sm:inline-block text-xs text-ink-secondary ml-2">
+                Smart Store Inventory
+              </span>
             </div>
-            <div className="inline-flex rounded-lg border border-border-warm bg-bg-secondary p-0.5 self-start">
-              <button
-                type="button"
-                onClick={() => setChartMode("daily")}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                  chartMode === "daily"
-                    ? "bg-white text-ink-primary shadow-sm"
-                    : "text-ink-secondary hover:text-ink-primary"
-                }`}
-              >
-                Daily
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartMode("monthly")}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                  chartMode === "monthly"
-                    ? "bg-white text-ink-primary shadow-sm"
-                    : "text-ink-secondary hover:text-ink-primary"
-                }`}
-              >
-                Monthly
-              </button>
-            </div>
-          </div>
+          </Link>
 
-          <div className="h-64 w-full">
-            {salesChartData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-ink-secondary">
-                No sales recorded yet.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={salesChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E6DF" vertical={false} />
-                  <XAxis
-                    dataKey={chartMode === "daily" ? "date" : "month"}
-                    tick={{ fontSize: 11, fill: "#77786F" }}
-                    axisLine={{ stroke: "#E8E6DF" }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: "#77786F" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#FFFFFF",
-                      borderColor: "#E8E6DF",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                      color: "#292B27",
-                    }}
-                  />
-                  <Bar
-                    dataKey="revenue"
-                    name="Revenue (₹)"
-                    fill="#68765B"
-                    radius={[4, 4, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="profit"
-                    name="Gross Profit (₹)"
-                    fill="#A5AF94"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
+          <nav className="hidden md:flex items-center gap-6 text-sm text-ink-secondary">
+            <a href="#workflow" className="hover:text-ink-primary transition-colors">
+              How It Works
+            </a>
+            <a href="#features" className="hover:text-ink-primary transition-colors">
+              Features
+            </a>
+            <Link href="/store" className="hover:text-ink-primary transition-colors">
+              Customer Store
+            </Link>
+          </nav>
 
-        {/* Stock Overview by Category */}
-        <div className="retail-card p-5">
-          <h2 className="text-base font-semibold text-ink-primary">
-            Stock Overview
-          </h2>
-          <p className="text-xs text-ink-secondary mb-4">
-            Available stock by product category
-          </p>
-          <div className="space-y-3.5">
-            {analytics.categoryStock.length === 0 ? (
-              <p className="text-xs text-ink-secondary">No active stock found.</p>
-            ) : (
-              analytics.categoryStock.map((cat) => {
-                const maxQty = Math.max(
-                  ...analytics.categoryStock.map((c) => c.quantity),
-                  1
-                );
-                const pct = Math.round((cat.quantity / maxQty) * 100);
-                return (
-                  <div key={cat.category}>
-                    <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-medium text-ink-primary">
-                        {cat.category}
-                      </span>
-                      <span className="text-ink-secondary">
-                        {cat.quantity} units · {formatINR(cat.value)}
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-bg-secondary overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-accent-olive"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Row: Expiry Alerts, Smart Suggestions, Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Expiry Alerts */}
-        <div className="retail-card p-5 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-semibold text-ink-primary">
-              Expiry Alerts
-            </h2>
-            <Link
-              href="/expiry-alerts"
-              className="text-xs font-medium text-accent-olive hover:underline inline-flex items-center gap-1"
-            >
-              View all <ArrowRight className="w-3 h-3" />
+          <div className="flex items-center gap-2.5">
+            <Link href="/auth?mode=signin" className="retail-btn-secondary py-2 px-3.5 text-xs sm:text-sm">
+              Sign In
+            </Link>
+            <Link href="/auth?mode=signup" className="retail-btn-primary py-2 px-3.5 text-xs sm:text-sm">
+              Sign Up
             </Link>
           </div>
-          <div className="space-y-2.5 flex-1">
-            {expiryAlerts.length === 0 ? (
-              <p className="text-xs text-ink-secondary">
-                No products expiring within 30 days.
-              </p>
-            ) : (
-              expiryAlerts.slice(0, 5).map((item) => (
-                <div
-                  key={item.batchId}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink-primary truncate">
-                      {item.productName}
-                    </p>
-                    <p className="text-xs text-ink-secondary">
-                      Batch {item.batchNumber} · {item.quantity} {item.unit}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-medium ${
-                      item.daysRemaining < 0
-                        ? "bg-status-danger-bg text-status-danger"
-                        : item.daysRemaining <= 3
-                        ? "bg-status-warning-bg text-status-warning"
-                        : "bg-bg-secondary text-ink-secondary"
-                    }`}
-                  >
-                    {item.daysRemaining < 0
-                      ? "Expired"
-                      : `${item.daysRemaining}d left`}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
         </div>
+      </header>
 
-        {/* Smart Suggestions */}
-        <div className="retail-card p-5 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-accent-olive" />
-              <h2 className="text-base font-semibold text-ink-primary">
-                Smart Suggestions
-              </h2>
+      {/* Hero Section */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-sage-soft border border-accent-sage/40 text-xs font-medium text-accent-olive">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Built for Kirana, Grocery, Supermarket &amp; Medical Stores</span>
             </div>
-            <Link
-              href="/smart-suggestions"
-              className="text-xs font-medium text-accent-olive hover:underline inline-flex items-center gap-1"
-            >
-              Review <ArrowRight className="w-3 h-3" />
-            </Link>
+
+            <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight text-ink-primary leading-[1.15]">
+              Stop losing money to expired stock and messy registers.
+            </h1>
+
+            <p className="text-base sm:text-lg text-ink-secondary leading-relaxed max-w-2xl">
+              Retail IQ helps everyday shopkeepers track incoming deliveries by voice or QR, monitor batch-wise expiry dates, deduct sales from bills, and clear near-expiry items before they become a loss.
+            </p>
+
+            <div className="flex flex-wrap gap-3 pt-1">
+              <Link href="/auth?mode=signup" className="retail-btn-primary px-5 py-3">
+                <span>Create Free Store Account</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link href="/dashboard" className="retail-btn-secondary px-5 py-3">
+                <span>Open Store Dashboard</span>
+              </Link>
+              <Link href="/store" className="retail-btn-secondary px-5 py-3">
+                <span>View Customer Portal</span>
+              </Link>
+            </div>
+
+            <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2 text-xs text-ink-secondary">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-status-success" />
+                Batch-level expiry alerts
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-status-success" />
+                Below-cost discount protection
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-status-success" />
+                Mobile-ready for shop floors
+              </span>
+            </div>
           </div>
-          <div className="space-y-2.5 flex-1">
-            {suggestions.length === 0 ? (
-              <p className="text-xs text-ink-secondary">
-                All stock is moving well. No urgent discount suggestions.
-              </p>
-            ) : (
-              suggestions.slice(0, 4).map((s) => (
-                <div
-                  key={s.id}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-ink-primary truncate">
-                      {s.productName}
-                    </p>
-                    <span className="shrink-0 text-xs font-semibold text-accent-olive bg-accent-sage-soft px-2 py-0.5 rounded-full">
-                      {s.suggestedDiscountPercent}% off
-                    </span>
-                  </div>
-                  <p className="text-xs text-ink-secondary mt-1">
-                    Batch {s.batchNumber} · {s.daysRemaining}d left · Avoid{" "}
-                    {formatINR(s.potentialLossAvoided)} loss
+
+          {/* Calm Editorial Preview Card */}
+          <div className="lg:col-span-5">
+            <div className="retail-card p-6 space-y-5 bg-white">
+              <div className="flex items-center justify-between border-b border-border-warm pb-4">
+                <div>
+                  <p className="text-xs font-medium text-ink-secondary">
+                    Morning Store Snapshot
+                  </p>
+                  <p className="text-base font-semibold text-ink-primary mt-0.5">
+                    Annapurna Kirana &amp; General Store
                   </p>
                 </div>
-              ))
-            )}
+                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-status-success-bg text-status-success">
+                  Live Tracking
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-lg bg-bg-main border border-border-warm">
+                  <p className="text-xs text-ink-secondary">Available Stock</p>
+                  <p className="text-lg font-semibold text-ink-primary mt-1">139 units</p>
+                </div>
+                <div className="p-3.5 rounded-lg bg-bg-main border border-border-warm">
+                  <p className="text-xs text-ink-secondary">Expiring Soon</p>
+                  <p className="text-lg font-semibold text-status-warning mt-1">5 batches</p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg bg-accent-sage-soft/50 border border-accent-sage/40 space-y-1.5">
+                <p className="text-xs font-semibold text-accent-olive">
+                  Smart Clearance Suggestion
+                </p>
+                <p className="text-xs text-ink-primary">
+                  Good Day Butter Biscuits (Batch GD-2026-A) expires in 2 days. Offer 20% off (₹8) to recover ₹160 before expiry.
+                </p>
+              </div>
+
+              <div className="text-xs text-ink-secondary flex items-center justify-between pt-1">
+                <span>No spreadsheets required</span>
+                <Link href="/auth?mode=signin" className="font-medium text-accent-olive hover:underline">
+                  Sign in to your store →
+                </Link>
+              </div>
+            </div>
           </div>
+        </div>
+      </section>
+
+      {/* Workflow Section */}
+      <section id="workflow" className="bg-bg-secondary/70 border-y border-border-warm py-14">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+          <div className="max-w-2xl">
+            <h2 className="text-2xl font-semibold text-ink-primary">
+              Designed around how real shops work every day
+            </h2>
+            <p className="text-sm text-ink-secondary mt-1.5">
+              From morning supplier deliveries to evening counter closing, every step stays simple and under your control.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {WORKFLOW_STEPS.map((item) => (
+              <div key={item.step} className="retail-card p-5 space-y-2.5">
+                <span className="text-xs font-semibold text-accent-olive bg-accent-sage-soft px-2.5 py-1 rounded-full inline-block">
+                  Step {item.step}
+                </span>
+                <h3 className="text-sm font-semibold text-ink-primary">
+                  {item.title}
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  {item.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Features Grid */}
+      <section id="features" className="max-w-6xl mx-auto px-4 sm:px-6 py-14 space-y-8">
+        <div className="max-w-2xl">
+          <h2 className="text-2xl font-semibold text-ink-primary">
+            Everything needed to protect margins and grow sales
+          </h2>
+          <p className="text-sm text-ink-secondary mt-1.5">
+            Practical tools without complicated jargon—built for shopkeepers, not accountants.
+          </p>
         </div>
 
-        {/* Recent Activity */}
-        <div className="retail-card p-5 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-semibold text-ink-primary">
-              Recent Activity
-            </h2>
-            <Link
-              href="/bills-sales"
-              className="text-xs font-medium text-accent-olive hover:underline inline-flex items-center gap-1"
-            >
-              Sales log <ArrowRight className="w-3 h-3" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {FEATURES.map((f) => {
+            const Icon = f.icon;
+            return (
+              <div key={f.title} className="retail-card p-5 space-y-3">
+                <div className="w-9 h-9 rounded-lg bg-accent-sage-soft text-accent-olive flex items-center justify-center">
+                  <Icon className="w-4 h-4" />
+                </div>
+                <h3 className="text-sm font-semibold text-ink-primary">
+                  {f.title}
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  {f.desc}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* CTA Footer */}
+      <footer className="bg-white border-t border-border-warm py-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-base font-semibold text-ink-primary">
+              Ready to organize your store with Retail IQ?
+            </p>
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Sign in to continue or create your store account in under a minute.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <Link href="/auth?mode=signin" className="retail-btn-secondary">
+              Sign In
+            </Link>
+            <Link href="/auth?mode=signup" className="retail-btn-primary">
+              Create Store Account
             </Link>
           </div>
-          <div className="space-y-2.5 flex-1">
-            {recentMovements.length === 0 ? (
-              <p className="text-xs text-ink-secondary">No recent stock movements.</p>
-            ) : (
-              recentMovements.slice(0, 5).map((mov) => (
-                <div
-                  key={mov.id}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink-primary truncate">
-                      {mov.productName}
-                    </p>
-                    <p className="text-xs text-ink-secondary truncate">
-                      {mov.reason}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-xs font-semibold ${
-                      mov.quantityChange > 0
-                        ? "text-status-success"
-                        : "text-status-danger"
-                    }`}
-                  >
-                    {mov.quantityChange > 0
-                      ? `+${mov.quantityChange}`
-                      : mov.quantityChange}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }

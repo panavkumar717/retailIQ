@@ -6,18 +6,21 @@ import {
   Plus,
   Package,
   Archive,
-  Eye,
   Edit3,
   ChevronDown,
   ChevronUp,
   QrCode,
   X,
   Download,
+  Trash2,
+  RotateCcw,
+  ImagePlus,
 } from "lucide-react";
 import QRCode from "qrcode";
 import { ProductWithBatches, InventoryBatch } from "@/types/retail";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 
 const CATEGORIES = [
   "Biscuits & Snacks",
@@ -46,12 +49,14 @@ export default function InventoryPage() {
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [expiryFilter, setExpiryFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductWithBatches | null>(null);
-  const [viewingProduct, setViewingProduct] = useState<ProductWithBatches | null>(null);
+  const [editingBatch, setEditingBatch] = useState<InventoryBatch | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState<ProductWithBatches | null>(null);
   const [qrPreview, setQrPreview] = useState<{ batch: InventoryBatch; productName: string; dataUrl: string } | null>(null);
 
   // Add Form State
@@ -61,6 +66,7 @@ export default function InventoryPage() {
     category: "Biscuits & Snacks",
     unit: "packets",
     lowStockThreshold: 10,
+    imageUrl: "",
     barcode: "",
     batchNumber: "",
     quantity: 10,
@@ -76,7 +82,10 @@ export default function InventoryPage() {
   const loadProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/products?archived=${showArchived}`);
+      const query = showDeleted
+        ? "/api/products?deleted=true"
+        : `/api/products?archived=${showArchived}`;
+      const res = await fetch(query);
       const json = await res.json();
       setProducts(json.products || []);
     } catch (err) {
@@ -84,7 +93,7 @@ export default function InventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [showArchived]);
+  }, [showArchived, showDeleted]);
 
   useEffect(() => {
     loadProducts();
@@ -92,8 +101,10 @@ export default function InventoryPage() {
 
   const filtered = useMemo(() => {
     return products.filter((p) => {
-      if (!showArchived && p.isArchived) return false;
-      if (showArchived && !p.isArchived) return false;
+      if (!showDeleted) {
+        if (!showArchived && p.isArchived) return false;
+        if (showArchived && !p.isArchived) return false;
+      }
 
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -124,7 +135,7 @@ export default function InventoryPage() {
 
       return true;
     });
-  }, [products, search, categoryFilter, expiryFilter, showArchived]);
+  }, [products, search, categoryFilter, expiryFilter, showArchived, showDeleted]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -159,6 +170,7 @@ export default function InventoryPage() {
           category: "Biscuits & Snacks",
           unit: "packets",
           lowStockThreshold: 10,
+          imageUrl: "",
           barcode: "",
           batchNumber: "",
           quantity: 10,
@@ -177,6 +189,38 @@ export default function InventoryPage() {
     }
   };
 
+  const openEditModal = (product: ProductWithBatches, batchId?: string) => {
+    setEditingProduct({ ...product });
+    const chosen =
+      (batchId
+        ? product.batches.find((b) => b.id === batchId)
+        : product.batches[0]) || null;
+    setEditingBatch(chosen ? { ...chosen } : null);
+  };
+
+  const resizeImageFile = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 320;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return resolve(String(reader.result || ""));
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        img.onerror = reject;
+        img.src = String(reader.result || "");
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
   const handleUpdateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct) return;
@@ -191,10 +235,36 @@ export default function InventoryPage() {
           category: editingProduct.category,
           unit: editingProduct.unit,
           lowStockThreshold: Number(editingProduct.lowStockThreshold),
+          imageUrl: editingProduct.imageUrl || "",
           barcode: editingProduct.barcode,
         }),
       });
+
+      if (editingBatch) {
+        const mrpVal = Number(editingBatch.mrp);
+        const sellVal = Number(editingBatch.sellingPrice);
+        const discountPercent =
+          mrpVal > 0 && sellVal < mrpVal
+            ? Number((((mrpVal - sellVal) / mrpVal) * 100).toFixed(2))
+            : 0;
+
+        await fetch(`/api/batches/${editingBatch.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            purchasePrice: Number(editingBatch.purchasePrice),
+            sellingPrice: sellVal,
+            mrp: mrpVal,
+            discountPercent,
+            quantity: Number(editingBatch.quantity),
+            expiryDate: editingBatch.expiryDate,
+            reason: `Edited batch ${editingBatch.batchNumber} from Inventory`,
+          }),
+        });
+      }
+
       setEditingProduct(null);
+      setEditingBatch(null);
       await loadProducts();
     } finally {
       setSaving(false);
@@ -206,6 +276,32 @@ export default function InventoryPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isArchived: !product.isArchived }),
+    });
+    await loadProducts();
+  };
+
+  const handleDeleteProduct = async () => {
+    if (!deletingProduct) return;
+    setSaving(true);
+    try {
+      const url = showDeleted
+        ? `/api/products/${deletingProduct.id}?permanent=true`
+        : `/api/products/${deletingProduct.id}`;
+      await fetch(url, {
+        method: "DELETE",
+      });
+      setDeletingProduct(null);
+      await loadProducts();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestoreDeleted = async (product: ProductWithBatches) => {
+    await fetch(`/api/products/${product.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restoreDeleted: true }),
     });
     await loadProducts();
   };
@@ -239,16 +335,32 @@ export default function InventoryPage() {
             Track products, batch-wise quantities, prices, and expiry dates.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowArchived(!showArchived)}
+            onClick={() => {
+              setShowDeleted(false);
+              setShowArchived(!showArchived);
+            }}
             className={`retail-btn-secondary ${
-              showArchived ? "bg-bg-secondary border-border-strong" : ""
+              showArchived && !showDeleted ? "bg-bg-secondary border-border-strong" : ""
             }`}
           >
             <Archive className="w-4 h-4" />
-            <span>{showArchived ? "View Active" : "Archived"}</span>
+            <span>{showArchived && !showDeleted ? "View Active" : "Archived"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowArchived(false);
+              setShowDeleted(!showDeleted);
+            }}
+            className={`retail-btn-secondary ${
+              showDeleted ? "bg-bg-secondary border-border-strong" : ""
+            }`}
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>{showDeleted ? "View Active" : "Recently Deleted"}</span>
           </button>
           <button
             type="button"
@@ -343,9 +455,11 @@ export default function InventoryPage() {
                       <tr className="hover:bg-bg-main/70 transition-colors">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-lg bg-bg-secondary border border-border-warm flex items-center justify-center text-accent-olive font-semibold text-xs shrink-0">
-                              {prod.name.slice(0, 2).toUpperCase()}
-                            </div>
+                            <ProductThumbnail
+                              name={prod.name}
+                              category={prod.category}
+                              imageUrl={prod.imageUrl}
+                            />
                             <div>
                               <p className="font-medium text-ink-primary">
                                 {prod.name}
@@ -388,29 +502,42 @@ export default function InventoryPage() {
                                 <ChevronDown className="w-4 h-4" />
                               )}
                             </button>
+                            {showDeleted ? (
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreDeleted(prod)}
+                                title="Restore Product"
+                                className="p-1.5 rounded-md border border-border-warm text-accent-olive hover:bg-accent-sage-soft"
+                              >
+                                <RotateCcw className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(prod)}
+                                  title="Edit Product & Batch Price"
+                                  className="p-1.5 rounded-md border border-border-warm text-ink-secondary hover:bg-bg-secondary"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleArchive(prod)}
+                                  title={prod.isArchived ? "Restore" : "Archive"}
+                                  className="p-1.5 rounded-md border border-border-warm text-ink-secondary hover:bg-bg-secondary"
+                                >
+                                  <Archive className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
                             <button
                               type="button"
-                              onClick={() => setViewingProduct(prod)}
-                              title="View Details"
-                              className="p-1.5 rounded-md border border-border-warm text-ink-secondary hover:bg-bg-secondary"
+                              onClick={() => setDeletingProduct(prod)}
+                              title={showDeleted ? "Delete Permanently" : "Delete Product"}
+                              className="p-1.5 rounded-md border border-border-warm text-status-danger hover:bg-status-danger-bg"
                             >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingProduct(prod)}
-                              title="Edit Product"
-                              className="p-1.5 rounded-md border border-border-warm text-ink-secondary hover:bg-bg-secondary"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleArchive(prod)}
-                              title={prod.isArchived ? "Restore" : "Archive"}
-                              className="p-1.5 rounded-md border border-border-warm text-ink-secondary hover:bg-bg-secondary"
-                            >
-                              <Archive className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         </td>
@@ -476,13 +603,20 @@ export default function InventoryPage() {
             {filtered.map((prod) => (
               <div key={prod.id} className="retail-card p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-semibold text-sm text-ink-primary">
-                      {prod.name}
-                    </h3>
-                    <p className="text-xs text-ink-secondary">
-                      {prod.brand || "Generic"} · {prod.category}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ProductThumbnail
+                      name={prod.name}
+                      category={prod.category}
+                      imageUrl={prod.imageUrl}
+                    />
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-sm text-ink-primary truncate">
+                        {prod.name}
+                      </h3>
+                      <p className="text-xs text-ink-secondary">
+                        {prod.brand || "Generic"} · {prod.category}
+                      </p>
+                    </div>
                   </div>
                   <StatusBadge status={prod.status} />
                 </div>
@@ -523,7 +657,7 @@ export default function InventoryPage() {
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setEditingProduct(prod)}
+                      onClick={() => openEditModal(prod)}
                       className="retail-btn-secondary py-1.5 px-2.5 text-xs"
                     >
                       Edit
@@ -534,6 +668,13 @@ export default function InventoryPage() {
                       className="retail-btn-secondary py-1.5 px-2.5 text-xs"
                     >
                       {prod.isArchived ? "Restore" : "Archive"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingProduct(prod)}
+                      className="retail-btn-danger py-1.5 px-2.5 text-xs"
+                    >
+                      Delete
                     </button>
                   </div>
                 </div>
@@ -593,6 +734,54 @@ export default function InventoryPage() {
             )}
             <form onSubmit={handleAddProduct} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="sm:col-span-2">
+                  <label className="retail-label">Product Image</label>
+                  <div className="flex items-center gap-3">
+                    <ProductThumbnail
+                      name={form.name || "PR"}
+                      category={form.category}
+                      imageUrl={form.imageUrl}
+                      size="lg"
+                    />
+                    <div className="flex-1 space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        <label className="retail-btn-secondary py-1.5 px-3 text-xs cursor-pointer">
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>Upload Photo</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const dataUrl = await resizeImageFile(file);
+                              setForm((prev) => ({ ...prev, imageUrl: dataUrl }));
+                            }}
+                          />
+                        </label>
+                        {form.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, imageUrl: "" })}
+                            className="retail-btn-secondary py-1.5 px-3 text-xs"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={form.imageUrl.startsWith("data:") ? "" : form.imageUrl}
+                        onChange={(e) =>
+                          setForm({ ...form, imageUrl: e.target.value })
+                        }
+                        placeholder="Or paste image URL (https://...)"
+                        className="retail-input py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
                 <div className="sm:col-span-2">
                   <label className="retail-label">Product Name *</label>
                   <input
@@ -745,45 +934,155 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* Edit Product Modal */}
+      {/* Edit Product & Batch Price Modal */}
       {editingProduct && (
         <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-md p-5 sm:p-6">
+          <div className="bg-white border border-border-warm rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-ink-primary">
-                Edit Product
-              </h2>
+              <div>
+                <h2 className="text-lg font-semibold text-ink-primary">
+                  Edit Product &amp; Batch Price
+                </h2>
+                {editingBatch && (
+                  <p className="text-xs text-accent-olive font-medium mt-0.5">
+                    Currently editing batch: {editingBatch.batchNumber}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setEditingProduct(null)}
+                onClick={() => {
+                  setEditingProduct(null);
+                  setEditingBatch(null);
+                }}
                 className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleUpdateProduct} className="space-y-3.5">
-              <div>
-                <label className="retail-label">Product Name</label>
-                <input
-                  required
-                  value={editingProduct.name}
-                  onChange={(e) =>
-                    setEditingProduct({ ...editingProduct, name: e.target.value })
-                  }
-                  className="retail-input"
-                />
-              </div>
-              <div>
-                <label className="retail-label">Brand</label>
-                <input
-                  value={editingProduct.brand}
-                  onChange={(e) =>
-                    setEditingProduct({ ...editingProduct, brand: e.target.value })
-                  }
-                  className="retail-input"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleUpdateProduct} className="space-y-4">
+              {editingProduct.batches.length > 0 && (
+                <div className="p-3.5 rounded-lg bg-accent-sage-soft/50 border border-accent-sage/40 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-ink-primary">
+                      {editingProduct.batches.length > 1
+                        ? `Select Batch to Edit (${editingProduct.batches.length} batches)`
+                        : "Batch Being Edited"}
+                    </label>
+                    {editingBatch && (
+                      <span className="text-[11px] text-ink-secondary">
+                        {editingBatch.quantity} {editingProduct.unit} · Exp:{" "}
+                        {editingBatch.expiryDate || "N/A"}
+                      </span>
+                    )}
+                  </div>
+                  {editingProduct.batches.length > 1 ? (
+                    <select
+                      value={editingBatch?.id || ""}
+                      onChange={(e) => {
+                        const found = editingProduct.batches.find(
+                          (b) => b.id === e.target.value
+                        );
+                        setEditingBatch(found ? { ...found } : null);
+                      }}
+                      className="retail-input bg-white text-xs py-2"
+                    >
+                      {editingProduct.batches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          Batch {b.batchNumber} — {b.quantity} {editingProduct.unit} · Sell ₹
+                          {b.sellingPrice} · Exp: {b.expiryDate || "N/A"}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-xs font-medium text-ink-primary">
+                      Batch {editingBatch?.batchNumber}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="retail-label">Product Image</label>
+                  <div className="flex items-center gap-3">
+                    <ProductThumbnail
+                      name={editingProduct.name}
+                      category={editingProduct.category}
+                      imageUrl={editingProduct.imageUrl}
+                      size="lg"
+                    />
+                    <div className="flex-1 space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        <label className="retail-btn-secondary py-1.5 px-3 text-xs cursor-pointer">
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>Change Photo</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const dataUrl = await resizeImageFile(file);
+                              setEditingProduct((prev) =>
+                                prev ? { ...prev, imageUrl: dataUrl } : prev
+                              );
+                            }}
+                          />
+                        </label>
+                        {editingProduct.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingProduct({ ...editingProduct, imageUrl: "" })
+                            }
+                            className="retail-btn-secondary py-1.5 px-3 text-xs"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={
+                          editingProduct.imageUrl?.startsWith("data:")
+                            ? ""
+                            : editingProduct.imageUrl || ""
+                        }
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            imageUrl: e.target.value,
+                          })
+                        }
+                        placeholder="Or paste image URL (https://...)"
+                        className="retail-input py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="retail-label">Product Name</label>
+                  <input
+                    required
+                    value={editingProduct.name}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, name: e.target.value })
+                    }
+                    className="retail-input"
+                  />
+                </div>
+                <div>
+                  <label className="retail-label">Brand</label>
+                  <input
+                    value={editingProduct.brand}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, brand: e.target.value })
+                    }
+                    className="retail-input"
+                  />
+                </div>
                 <div>
                   <label className="retail-label">Category</label>
                   <select
@@ -819,10 +1118,105 @@ export default function InventoryPage() {
                   />
                 </div>
               </div>
+
+              {editingBatch && (
+                <div className="pt-3 border-t border-border-warm space-y-3">
+                  <p className="text-xs font-semibold text-ink-primary">
+                    Batch Pricing &amp; Stock ({editingBatch.batchNumber})
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="retail-label">Purchase Price (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        required
+                        value={editingBatch.purchasePrice}
+                        onChange={(e) =>
+                          setEditingBatch({
+                            ...editingBatch,
+                            purchasePrice: Number(e.target.value),
+                          })
+                        }
+                        className="retail-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="retail-label">Selling Price (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        required
+                        value={editingBatch.sellingPrice}
+                        onChange={(e) =>
+                          setEditingBatch({
+                            ...editingBatch,
+                            sellingPrice: Number(e.target.value),
+                          })
+                        }
+                        className="retail-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="retail-label">MRP (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        required
+                        value={editingBatch.mrp}
+                        onChange={(e) =>
+                          setEditingBatch({
+                            ...editingBatch,
+                            mrp: Number(e.target.value),
+                          })
+                        }
+                        className="retail-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="retail-label">Quantity</label>
+                      <input
+                        type="number"
+                        min={0}
+                        required
+                        value={editingBatch.quantity}
+                        onChange={(e) =>
+                          setEditingBatch({
+                            ...editingBatch,
+                            quantity: Number(e.target.value),
+                          })
+                        }
+                        className="retail-input"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="retail-label">Expiry Date</label>
+                      <input
+                        type="date"
+                        value={editingBatch.expiryDate || ""}
+                        onChange={(e) =>
+                          setEditingBatch({
+                            ...editingBatch,
+                            expiryDate: e.target.value,
+                          })
+                        }
+                        className="retail-input"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setEditingProduct(null)}
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setEditingBatch(null);
+                  }}
                   className="retail-btn-secondary"
                 >
                   Cancel
@@ -840,53 +1234,57 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* View Product Modal */}
-      {viewingProduct && (
+      {/* Delete Confirmation Modal */}
+      {deletingProduct && (
         <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-lg p-5 sm:p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-lg font-semibold text-ink-primary">
-                  {viewingProduct.name}
-                </h2>
-                <p className="text-xs text-ink-secondary">
-                  {viewingProduct.brand || "Generic"} · {viewingProduct.category}
-                </p>
-              </div>
+          <div className="bg-white border border-border-warm rounded-xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-ink-primary">
+                Delete Product
+              </h3>
               <button
                 type="button"
-                onClick={() => setViewingProduct(null)}
-                className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary"
+                onClick={() => setDeletingProduct(null)}
+                className="p-1 rounded-lg text-ink-secondary hover:bg-bg-secondary"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-2.5 max-h-72 overflow-y-auto">
-              {viewingProduct.batches.map((b) => (
-                <div
-                  key={b.id}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between"
-                >
-                  <div className="text-xs">
-                    <p className="font-semibold text-ink-primary">
-                      Batch {b.batchNumber} ({b.quantity} {viewingProduct.unit})
-                    </p>
-                    <p className="text-ink-secondary mt-0.5">
-                      Buy ₹{b.purchasePrice} · Sell ₹{b.sellingPrice} · MRP ₹{b.mrp}
-                    </p>
-                    <p className="text-ink-secondary">
-                      Expiry: {b.expiryDate || "Not set"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openBatchQr(b, viewingProduct.name)}
-                    className="retail-btn-secondary py-1.5 px-2.5 text-xs"
-                  >
-                    <QrCode className="w-3.5 h-3.5" /> QR
-                  </button>
-                </div>
-              ))}
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              {showDeleted ? (
+                <>
+                  Are you sure you want to permanently delete{" "}
+                  <span className="font-semibold text-ink-primary">
+                    {deletingProduct.name}
+                  </span>{" "}
+                  and its {deletingProduct.batches.length} batch(es)? This cannot be undone.
+                </>
+              ) : (
+                <>
+                  Move{" "}
+                  <span className="font-semibold text-ink-primary">
+                    {deletingProduct.name}
+                  </span>{" "}
+                  to Recently Deleted? You can restore it anytime from Recently Deleted.
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingProduct(null)}
+                className="retail-btn-secondary text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteProduct}
+                disabled={saving}
+                className="retail-btn-danger text-xs"
+              >
+                {saving ? "Deleting..." : "Delete Product"}
+              </button>
             </div>
           </div>
         </div>

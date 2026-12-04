@@ -43,18 +43,27 @@ export async function POST(request: NextRequest) {
     let finalPrice = batch.sellingPrice;
     let finalDiscount = 0;
 
-    if (typeof newSellingPrice === "number" && newSellingPrice >= 0) {
-      finalPrice = Number(newSellingPrice.toFixed(2));
+    const parsedSell =
+      newSellingPrice !== undefined && newSellingPrice !== null
+        ? Number(newSellingPrice)
+        : NaN;
+    const parsedDiscount =
+      discountPercent !== undefined && discountPercent !== null
+        ? Number(discountPercent)
+        : NaN;
+
+    if (Number.isFinite(parsedSell) && parsedSell >= 0) {
+      finalPrice = Number(parsedSell.toFixed(2));
       finalDiscount =
         basePrice > 0
           ? Number(Math.max(0, ((basePrice - finalPrice) / basePrice) * 100).toFixed(2))
           : 0;
-    } else if (typeof discountPercent === "number" && discountPercent >= 0 && discountPercent <= 90) {
-      finalDiscount = Number(discountPercent.toFixed(2));
+    } else if (Number.isFinite(parsedDiscount) && parsedDiscount >= 0 && parsedDiscount <= 100) {
+      finalDiscount = Number(parsedDiscount.toFixed(2));
       finalPrice = Number((basePrice * (1 - finalDiscount / 100)).toFixed(2));
     } else {
       return NextResponse.json(
-        { error: "Provide a valid discount percentage or selling price." },
+        { error: "Provide a valid discount percentage (0–100%) or selling price." },
         { status: 400 }
       );
     }

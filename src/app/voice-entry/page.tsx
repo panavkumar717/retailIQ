@@ -1,7 +1,15 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import { Mic, MicOff, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
+import React, { useCallback, useRef, useState } from "react";
+import {
+  Mic,
+  MicOff,
+  Sparkles,
+  CheckCircle2,
+  AlertCircle,
+  Calendar,
+  X,
+} from "lucide-react";
 
 const LANGUAGES = [
   { code: "en-IN", label: "English (India)" },
@@ -23,11 +31,19 @@ const CATEGORIES = [
   "Other",
 ];
 
+interface SpeechRecognitionResultEvent {
+  resultIndex: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0: { transcript: string };
+  }>;
+}
+
 interface SpeechRecognitionInstance {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -40,9 +56,19 @@ export default function VoiceEntryPage() {
   const [transcript, setTranscript] = useState("");
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ type: "info" | "error" | "success"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{
+    type: "info" | "error" | "success";
+    text: string;
+  } | null>(null);
+  const [missingDatesModal, setMissingDatesModal] = useState<{
+    missingMfd: boolean;
+    missingExp: boolean;
+    fromSaveAttempt: boolean;
+  } | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const finalTranscriptRef = useRef<string>("");
+  const latestTranscriptRef = useRef<string>("");
 
   const [form, setForm] = useState({
     name: "",
@@ -53,8 +79,84 @@ export default function VoiceEntryPage() {
     purchasePrice: "",
     sellingPrice: "",
     mrp: "",
+    manufacturingDate: "",
     expiryDate: "",
   });
+
+  const runExtraction = useCallback(
+    async (textToParse: string) => {
+      const cleaned = textToParse.trim();
+      if (!cleaned) return;
+      setParsing(true);
+      setNotice(null);
+      try {
+        const res = await fetch("/api/voice/parse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: cleaned, language }),
+        });
+        const json = await res.json();
+
+        if (!res.ok) {
+          setNotice({
+            type: "error",
+            text: json.error || "Could not extract product details.",
+          });
+          return;
+        }
+
+        const ext = json.extracted || {};
+        const nextForm = {
+          name: ext.productName || "",
+          brand: ext.brand || "",
+          category: CATEGORIES.includes(ext.category) ? ext.category : "Other",
+          quantity:
+            ext.quantity !== null && ext.quantity !== undefined
+              ? String(ext.quantity)
+              : "",
+          unit: ext.unit || "packets",
+          purchasePrice:
+            ext.purchasePrice !== null && ext.purchasePrice !== undefined
+              ? String(ext.purchasePrice)
+              : "",
+          sellingPrice:
+            ext.sellingPrice !== null && ext.sellingPrice !== undefined
+              ? String(ext.sellingPrice)
+              : "",
+          mrp: ext.mrp !== null && ext.mrp !== undefined ? String(ext.mrp) : "",
+          manufacturingDate: ext.manufacturingDate || "",
+          expiryDate: ext.expiryDate || "",
+        };
+
+        setForm(nextForm);
+
+        const missingMfd = !nextForm.manufacturingDate;
+        const missingExp = !nextForm.expiryDate;
+        if (missingMfd || missingExp) {
+          setMissingDatesModal({
+            missingMfd,
+            missingExp,
+            fromSaveAttempt: false,
+          });
+        }
+
+        setNotice({
+          type: "success",
+          text:
+            json.message ||
+            "Voice details placed into the fields below. Please verify and save.",
+        });
+      } catch {
+        setNotice({
+          type: "error",
+          text: "Failed to connect to voice extraction service.",
+        });
+      } finally {
+        setParsing(false);
+      }
+    },
+    [language]
+  );
 
   const startListening = () => {
     setNotice(null);
@@ -72,17 +174,27 @@ export default function VoiceEntryPage() {
       return;
     }
 
+    finalTranscriptRef.current = transcript ? `${transcript.trim()} ` : "";
+    latestTranscriptRef.current = transcript;
+
     const rec = new SpeechRec();
     rec.lang = language;
     rec.continuous = true;
     rec.interimResults = true;
 
     rec.onresult = (event) => {
-      let combined = "";
-      for (let i = 0; i < event.results.length; i++) {
-        combined += event.results[i][0].transcript + " ";
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const piece = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalTranscriptRef.current += piece + " ";
+        } else {
+          interim += piece;
+        }
       }
-      setTranscript(combined.trim());
+      const fullText = (finalTranscriptRef.current + interim).trim();
+      latestTranscriptRef.current = fullText;
+      setTranscript(fullText);
     };
 
     rec.onerror = (event) => {
@@ -95,6 +207,9 @@ export default function VoiceEntryPage() {
 
     rec.onend = () => {
       setListening(false);
+      if (latestTranscriptRef.current.trim()) {
+        runExtraction(latestTranscriptRef.current);
+      }
     };
 
     recognitionRef.current = rec;
@@ -107,69 +222,7 @@ export default function VoiceEntryPage() {
     setListening(false);
   };
 
-  const handleExtract = async () => {
-    if (!transcript.trim()) {
-      setNotice({ type: "error", text: "Record or enter spoken product text first." });
-      return;
-    }
-    setParsing(true);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/voice/parse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcript, language }),
-      });
-      const json = await res.json();
-
-      if (!json.configured) {
-        setNotice({
-          type: "info",
-          text: json.message,
-        });
-        return;
-      }
-
-      if (!res.ok) {
-        setNotice({
-          type: "error",
-          text: json.error || "Could not extract product details.",
-        });
-        return;
-      }
-
-      const ext = json.extracted || {};
-      setForm({
-        name: ext.productName || "",
-        brand: ext.brand || "",
-        category: CATEGORIES.includes(ext.category) ? ext.category : "Other",
-        quantity: ext.quantity !== null && ext.quantity !== undefined ? String(ext.quantity) : "",
-        unit: ext.unit || "packets",
-        purchasePrice:
-          ext.purchasePrice !== null && ext.purchasePrice !== undefined
-            ? String(ext.purchasePrice)
-            : "",
-        sellingPrice:
-          ext.sellingPrice !== null && ext.sellingPrice !== undefined
-            ? String(ext.sellingPrice)
-            : "",
-        mrp: ext.mrp !== null && ext.mrp !== undefined ? String(ext.mrp) : "",
-        expiryDate: ext.expiryDate || "",
-      });
-
-      setNotice({
-        type: "success",
-        text: "Extracted spoken details. Missing fields were left blank—please verify and save.",
-      });
-    } catch {
-      setNotice({ type: "error", text: "Failed to connect to voice extraction service." });
-    } finally {
-      setParsing(false);
-    }
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitSave = async () => {
     setSaving(true);
     setNotice(null);
     try {
@@ -182,9 +235,10 @@ export default function VoiceEntryPage() {
           category: form.category,
           unit: form.unit || "packets",
           quantity: Number(form.quantity),
-          purchasePrice: Number(form.purchasePrice),
-          sellingPrice: Number(form.sellingPrice),
-          mrp: Number(form.mrp || form.sellingPrice),
+          purchasePrice: Number(form.purchasePrice || 0),
+          sellingPrice: Number(form.sellingPrice || 0),
+          mrp: Number(form.mrp || form.sellingPrice || 0),
+          manufacturingDate: form.manufacturingDate,
           expiryDate: form.expiryDate,
           source: "IN_VOICE",
         }),
@@ -193,11 +247,14 @@ export default function VoiceEntryPage() {
       if (!res.ok) {
         setNotice({ type: "error", text: json.error || "Failed to save product" });
       } else {
+        setMissingDatesModal(null);
         setNotice({
           type: "success",
           text: `Saved "${json.product.name}" (${json.batch.quantity} ${json.product.unit}) to inventory.`,
         });
         setTranscript("");
+        finalTranscriptRef.current = "";
+        latestTranscriptRef.current = "";
         setForm({
           name: "",
           brand: "",
@@ -207,6 +264,7 @@ export default function VoiceEntryPage() {
           purchasePrice: "",
           sellingPrice: "",
           mrp: "",
+          manufacturingDate: "",
           expiryDate: "",
         });
       }
@@ -217,6 +275,19 @@ export default function VoiceEntryPage() {
     }
   };
 
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.manufacturingDate || !form.expiryDate) {
+      setMissingDatesModal({
+        missingMfd: !form.manufacturingDate,
+        missingExp: !form.expiryDate,
+        fromSaveAttempt: true,
+      });
+      return;
+    }
+    await submitSave();
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -224,7 +295,7 @@ export default function VoiceEntryPage() {
           Voice Stock Entry
         </h1>
         <p className="text-sm text-ink-secondary">
-          Speak product details naturally—for example: &ldquo;Add five packets of Good Day biscuits, purchase price eight rupees, selling price ten rupees, expiry date first April 2027.&rdquo;
+          Speak the item name, quantity, and price (for example: &ldquo;Add 5 packets of Good Day biscuits, purchase price 8 rupees, selling price 10 rupees&rdquo;). Stopping the mic automatically fills the form.
         </p>
       </div>
 
@@ -282,7 +353,7 @@ export default function VoiceEntryPage() {
             </button>
             <p className="text-xs font-medium text-ink-secondary">
               {listening
-                ? "Listening... Tap microphone to stop."
+                ? "Listening... Tap microphone to stop and auto-fill fields."
                 : "Tap the microphone and speak clearly."}
             </p>
           </div>
@@ -292,7 +363,11 @@ export default function VoiceEntryPage() {
             <textarea
               rows={4}
               value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
+              onChange={(e) => {
+                setTranscript(e.target.value);
+                finalTranscriptRef.current = e.target.value;
+                latestTranscriptRef.current = e.target.value;
+              }}
               placeholder="Your spoken words will appear here..."
               className="retail-input"
             />
@@ -300,28 +375,49 @@ export default function VoiceEntryPage() {
 
           <button
             type="button"
-            onClick={handleExtract}
+            onClick={() => runExtraction(transcript)}
             disabled={parsing || !transcript.trim()}
             className="retail-btn-primary w-full"
           >
             <Sparkles className="w-4 h-4" />
-            <span>{parsing ? "Extracting..." : "Extract Product Details"}</span>
+            <span>{parsing ? "Extracting..." : "Extract Details into Form"}</span>
           </button>
         </div>
 
         {/* Right: Confirm & Save */}
         <div className="retail-card p-5">
           <h2 className="text-base font-semibold text-ink-primary mb-4">
-            2. Verify & Save to Inventory
+            2. Verify &amp; Save to Inventory
           </h2>
           <form onSubmit={handleSave} className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="retail-label">Product Name *</label>
+                <label className="retail-label">Item Name *</label>
                 <input
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Product / item name"
+                  className="retail-input"
+                />
+              </div>
+              <div>
+                <label className="retail-label">Quantity *</label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  value={form.quantity}
+                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+                  placeholder="e.g. 5"
+                  className="retail-input"
+                />
+              </div>
+              <div>
+                <label className="retail-label">Unit</label>
+                <input
+                  value={form.unit}
+                  onChange={(e) => setForm({ ...form, unit: e.target.value })}
                   className="retail-input"
                 />
               </div>
@@ -348,28 +444,8 @@ export default function VoiceEntryPage() {
                 </select>
               </div>
               <div>
-                <label className="retail-label">Quantity *</label>
+                <label className="retail-label">Purchase Price (₹)</label>
                 <input
-                  required
-                  type="number"
-                  min={1}
-                  value={form.quantity}
-                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                  className="retail-input"
-                />
-              </div>
-              <div>
-                <label className="retail-label">Unit</label>
-                <input
-                  value={form.unit}
-                  onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                  className="retail-input"
-                />
-              </div>
-              <div>
-                <label className="retail-label">Purchase Price (₹) *</label>
-                <input
-                  required
                   type="number"
                   step="0.01"
                   min={0}
@@ -377,13 +453,13 @@ export default function VoiceEntryPage() {
                   onChange={(e) =>
                     setForm({ ...form, purchasePrice: e.target.value })
                   }
+                  placeholder="e.g. 8"
                   className="retail-input"
                 />
               </div>
               <div>
-                <label className="retail-label">Selling Price (₹) *</label>
+                <label className="retail-label">Selling Price / Amount (₹)</label>
                 <input
-                  required
                   type="number"
                   step="0.01"
                   min={0}
@@ -391,17 +467,18 @@ export default function VoiceEntryPage() {
                   onChange={(e) =>
                     setForm({ ...form, sellingPrice: e.target.value })
                   }
+                  placeholder="e.g. 10"
                   className="retail-input"
                 />
               </div>
               <div>
-                <label className="retail-label">MRP (₹)</label>
+                <label className="retail-label">Manufacturing Date (MFD)</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={form.mrp}
-                  onChange={(e) => setForm({ ...form, mrp: e.target.value })}
+                  type="date"
+                  value={form.manufacturingDate}
+                  onChange={(e) =>
+                    setForm({ ...form, manufacturingDate: e.target.value })
+                  }
                   className="retail-input"
                 />
               </div>
@@ -427,6 +504,96 @@ export default function VoiceEntryPage() {
           </form>
         </div>
       </div>
+
+      {/* Pop-up Modal when MFD or Expiry Date is missing */}
+      {missingDatesModal && (
+        <div className="fixed inset-0 z-50 bg-ink-primary/35 flex items-center justify-center p-4">
+          <div className="bg-white border border-border-warm rounded-xl w-full max-w-md p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-status-warning-bg text-status-warning flex items-center justify-center shrink-0">
+                  <Calendar className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-ink-primary">
+                    MFD / Expiry Date Missing
+                  </h3>
+                  <p className="text-xs text-ink-secondary">
+                    {missingDatesModal.missingMfd && missingDatesModal.missingExp
+                      ? "Manufacturing Date and Expiry Date were not mentioned."
+                      : missingDatesModal.missingMfd
+                      ? "Manufacturing Date (MFD) was not mentioned."
+                      : "Expiry Date was not mentioned."}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMissingDatesModal(null)}
+                className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="retail-label">Manufacturing Date (MFD)</label>
+                <input
+                  type="date"
+                  value={form.manufacturingDate}
+                  onChange={(e) =>
+                    setForm({ ...form, manufacturingDate: e.target.value })
+                  }
+                  className="retail-input"
+                />
+              </div>
+              <div>
+                <label className="retail-label">Expiry Date</label>
+                <input
+                  type="date"
+                  value={form.expiryDate}
+                  onChange={(e) =>
+                    setForm({ ...form, expiryDate: e.target.value })
+                  }
+                  className="retail-input"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
+              {missingDatesModal.fromSaveAttempt ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={submitSave}
+                    disabled={saving}
+                    className="retail-btn-secondary text-xs"
+                  >
+                    Save Without Dates
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitSave}
+                    disabled={saving}
+                    className="retail-btn-primary text-xs"
+                  >
+                    {saving ? "Saving..." : "Confirm & Save"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMissingDatesModal(null)}
+                  className="retail-btn-primary text-xs"
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

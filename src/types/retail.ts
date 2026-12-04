@@ -9,6 +9,9 @@ export interface ShopProfile {
   address: string;
   gstNumber: string;
   currency: string;
+  whatsappNumber?: string;
+  instagramHandle?: string;
+  facebookPage?: string;
 }
 
 export interface Supplier {
@@ -50,6 +53,7 @@ export interface Product {
   imageUrl: string;
   barcode?: string;
   isArchived: boolean;
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -172,6 +176,25 @@ export interface SocialIntegrationStatus {
   note: string;
 }
 
+export interface ComboOfferItem {
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface ComboOffer {
+  id: string;
+  name: string;
+  items: ComboOfferItem[];
+  regularTotal: number;
+  comboPrice: number;
+  savings: number;
+  note?: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
 export interface RetailDatabase {
   shop: ShopProfile;
   suppliers: Supplier[];
@@ -181,4 +204,5 @@ export interface RetailDatabase {
   bills: UploadedBill[];
   sales: Sale[];
   campaigns: Campaign[];
+  combos?: ComboOffer[];
 }

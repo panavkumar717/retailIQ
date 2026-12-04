@@ -33,6 +33,7 @@ export default function QrScannerPage() {
   const [savedBatchLabel, setSavedBatchLabel] = useState<string>("");
 
   const scannerRef = useRef<{ stop: () => Promise<void>; clear: () => void } | null>(null);
+  const scanLockRef = useRef<boolean>(false);
 
   const [form, setForm] = useState({
     productId: "",
@@ -119,6 +120,7 @@ export default function QrScannerPage() {
 
   const startCamera = async () => {
     setScanError("");
+    scanLockRef.current = false;
     try {
       const { Html5Qrcode } = await import("html5-qrcode");
       const html5Qr = new Html5Qrcode("retailiq-qr-reader");
@@ -129,6 +131,8 @@ export default function QrScannerPage() {
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         async (decodedText) => {
+          if (scanLockRef.current) return;
+          scanLockRef.current = true;
           setManualCode(decodedText);
           await stopCamera();
           await handleLookup(decodedText);

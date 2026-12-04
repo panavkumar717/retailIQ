@@ -109,6 +109,18 @@ export default function PromotionsPage() {
       };
     });
 
+  const belowCostItems = selectedItems
+    .map((item) => {
+      const prod = products.find((p) => p.id === item.productId);
+      const purchasePrice = prod?.batches[0]?.purchasePrice ?? 0;
+      return {
+        ...item,
+        purchasePrice,
+        lossPerUnit: Number((purchasePrice - item.offerPrice).toFixed(2)),
+      };
+    })
+    .filter((item) => item.purchasePrice > 0 && item.offerPrice < item.purchasePrice);
+
   const renderCanvasPoster = useCallback(
     async (customBg: string | null) => {
       const canvas = canvasRef.current;
@@ -464,48 +476,104 @@ export default function PromotionsPage() {
               </div>
             </div>
 
-            <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
               {products.map((p) => {
                 const isSelected = selectedMap[p.id] !== undefined;
+                const batch = p.batches[0];
+                const mrp = batch?.mrp || batch?.sellingPrice || 0;
+                const currentSell = batch?.sellingPrice ?? mrp;
+                const purchasePrice = batch?.purchasePrice ?? 0;
+                const disc = isSelected ? selectedMap[p.id] : 0;
+                const discountedRate = Number((mrp * (1 - disc / 100)).toFixed(2));
+                const isBelowCost =
+                  isSelected && purchasePrice > 0 && discountedRate < purchasePrice;
+                const lossPerUnit = Number((purchasePrice - discountedRate).toFixed(2));
+
                 return (
                   <div
                     key={p.id}
-                    className={`p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
-                      isSelected
+                    className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
+                      isBelowCost
+                        ? "bg-status-danger-bg/60 border-status-danger/40"
+                        : isSelected
                         ? "bg-accent-sage-soft/50 border-accent-sage"
                         : "bg-bg-main border-border-warm"
                     }`}
                   >
-                    <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                    <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => toggleProduct(p.id)}
-                        className="rounded border-border-strong text-accent-olive"
+                        className="mt-0.5 rounded border-border-strong text-accent-olive"
                       />
-                      <span className="truncate font-medium text-ink-primary">
-                        {p.name} (₹{p.batches[0]?.mrp || p.batches[0]?.sellingPrice})
-                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink-primary">
+                          {p.name}
+                        </p>
+                        <p className="text-[11px] text-ink-secondary mt-0.5 flex flex-wrap gap-x-2">
+                          <span>Buy: ₹{purchasePrice}</span>
+                          <span>Sell: ₹{currentSell}</span>
+                          <span>MRP: ₹{mrp}</span>
+                          {isSelected && (
+                            <span
+                              className={`font-semibold ${
+                                isBelowCost ? "text-status-danger" : "text-accent-olive"
+                              }`}
+                            >
+                              After {disc}% off: ₹{discountedRate}
+                            </span>
+                          )}
+                        </p>
+                        {isBelowCost && (
+                          <p className="text-[11px] font-medium text-status-danger mt-1">
+                            Warning: Price is below purchase price (₹{purchasePrice}) — you will incur a loss of ₹{lossPerUnit}/unit.
+                          </p>
+                        )}
+                      </div>
                     </label>
                     {isSelected && (
-                      <input
-                        type="number"
-                        min={0}
-                        max={80}
-                        value={selectedMap[p.id]}
-                        onChange={(e) =>
-                          setSelectedMap({
-                            ...selectedMap,
-                            [p.id]: Number(e.target.value),
-                          })
-                        }
-                        className="retail-input w-20 py-1 text-xs"
-                      />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min={0}
+                          max={80}
+                          value={selectedMap[p.id]}
+                          onChange={(e) =>
+                            setSelectedMap({
+                              ...selectedMap,
+                              [p.id]: Number(e.target.value),
+                            })
+                          }
+                          className="retail-input w-16 py-1 px-2 text-xs text-right"
+                        />
+                        <span className="text-ink-secondary text-[11px]">%</span>
+                      </div>
                     )}
                   </div>
                 );
               })}
             </div>
+
+            {belowCostItems.length > 0 && (
+              <div className="p-3 rounded-lg bg-status-danger-bg border border-status-danger/30 text-xs text-status-danger flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    Loss Alert: Discounted price is below purchase price
+                  </p>
+                  <p className="mt-0.5">
+                    {belowCostItems
+                      .map(
+                        (i) =>
+                          `${i.productName} (Offer ₹${i.offerPrice} vs Buy ₹${i.purchasePrice})`
+                      )
+                      .join(", ")}{" "}
+                    — you will incur a loss at this discount.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2 pt-2">

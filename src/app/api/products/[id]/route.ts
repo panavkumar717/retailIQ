@@ -54,6 +54,9 @@ export async function PATCH(
     if (typeof body.isArchived === "boolean") {
       product.isArchived = body.isArchived;
     }
+    if (body.restoreDeleted === true) {
+      delete product.deletedAt;
+    }
 
     product.updatedAt = new Date().toISOString();
     writeDatabase(db);
@@ -64,6 +67,39 @@ export async function PATCH(
     console.error("PATCH /api/products/[id] error:", error);
     return NextResponse.json(
       { error: "Failed to update product" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const { searchParams } = new URL(request.url);
+    const permanent = searchParams.get("permanent") === "true";
+    const db = readDatabase();
+    const product = db.products.find((p) => p.id === id);
+
+    if (!product) {
+      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+    }
+
+    if (permanent) {
+      db.products = db.products.filter((p) => p.id !== id);
+      db.batches = db.batches.filter((b) => b.productId !== id);
+    } else {
+      product.deletedAt = new Date().toISOString();
+    }
+    writeDatabase(db);
+
+    return NextResponse.json({ deleted: true, permanent });
+  } catch (error) {
+    console.error("DELETE /api/products/[id] error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete product" },
       { status: 500 }
     );
   }
