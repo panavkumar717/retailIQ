@@ -50,10 +50,11 @@ export async function GET() {
       expiryAlerts,
       recentMovements: db.movements.slice(0, 8),
       recentSales: db.sales.slice(0, 5),
+      sales: db.sales,
       lowStockProducts: enriched.filter(
         (p) => p.status === "low_stock" || p.status === "out_of_stock"
       ),
-      environment: getEnvironmentStatus(),
+      environment: getEnvironmentStatus(db.shop),
     });
   } catch (error) {
     console.error("Dashboard API error:", error);

@@ -12,26 +12,29 @@ import {
   Clock,
   Sparkles,
   Megaphone,
+  BarChart3,
   Truck,
   Settings,
   Menu,
   X,
   Store,
+  ExternalLink,
 } from "lucide-react";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inventory", label: "My Inventory", icon: Package },
   { href: "/bills-sales", label: "Bills & Sales", icon: Receipt },
   { href: "/expiry-alerts", label: "Expiry Alerts", icon: Clock },
   { href: "/smart-suggestions", label: "Smart Suggestions", icon: Sparkles },
   { href: "/promotions", label: "Promotions", icon: Megaphone },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/suppliers", label: "Suppliers", icon: Truck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 const MOBILE_BOTTOM_ITEMS = [
-  { href: "/", label: "Home", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/qr-scanner", label: "Scan QR", icon: QrCode },
   { href: "/voice-entry", label: "Voice", icon: Mic },
   { href: "/inventory", label: "Stock", icon: Package },
@@ -40,6 +43,16 @@ const MOBILE_BOTTOM_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Separate customer-facing, landing, and auth pages without shopkeeper admin chrome
+  if (
+    pathname === "/" ||
+    pathname.startsWith("/store") ||
+    pathname.startsWith("/welcome") ||
+    pathname.startsWith("/auth")
+  ) {
+    return <>{children}</>;
+  }
 
   const currentItem =
     NAV_ITEMS.find((item) =>
@@ -93,13 +106,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 border-t border-border-warm bg-bg-secondary/60">
-          <p className="text-xs font-medium text-ink-primary">
-            Daily Store Tip
-          </p>
-          <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
-            Check Expiry Alerts every morning to clear near-expiry stock with timely discounts.
-          </p>
+        <div className="p-4 border-t border-border-warm bg-bg-secondary/60 space-y-2">
+          <Link
+            href="/store"
+            target="_blank"
+            className="flex items-center justify-between px-3 py-2 rounded-lg bg-white border border-border-warm text-xs font-medium text-accent-olive hover:bg-accent-sage-soft/50 transition-colors"
+          >
+            <span>Open Customer Store</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+          <div className="flex items-center justify-between gap-2 text-[11px] pt-1">
+            <Link href="/" className="text-ink-secondary hover:text-ink-primary">
+              Landing Page
+            </Link>
+            <Link href="/auth?mode=signin" className="font-medium text-accent-olive hover:underline">
+              Sign In / Account
+            </Link>
+          </div>
         </div>
       </aside>
 

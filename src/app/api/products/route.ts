@@ -29,10 +29,13 @@ export async function GET(request: NextRequest) {
     const db = readDatabase();
     const { searchParams } = new URL(request.url);
     const includeArchived = searchParams.get("archived") === "true";
+    const onlyDeleted = searchParams.get("deleted") === "true";
 
-    const filteredProducts = db.products.filter((p) =>
-      includeArchived ? true : !p.isArchived
-    );
+    const filteredProducts = db.products.filter((p) => {
+      if (onlyDeleted) return Boolean(p.deletedAt);
+      if (p.deletedAt) return false;
+      return includeArchived ? true : !p.isArchived;
+    });
     const products = enrichProducts(filteredProducts, db.batches);
 
     return NextResponse.json({ products });

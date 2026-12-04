@@ -1,17 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Settings, CheckCircle2, AlertCircle, RotateCcw } from "lucide-react";
-import { ShopProfile, SocialIntegrationStatus } from "@/types/retail";
+import { Settings, CheckCircle2, RotateCcw } from "lucide-react";
+import { ShopProfile } from "@/types/retail";
 
 export default function SettingsPage() {
   const [shop, setShop] = useState<ShopProfile | null>(null);
-  const [env, setEnv] = useState<{
-    supabaseConfigured: boolean;
-    geminiConfigured: boolean;
-    socialIntegrations: SocialIntegrationStatus[];
-  } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingSocial, setSavingSocial] = useState(false);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -19,7 +15,6 @@ export default function SettingsPage() {
       .then((res) => res.json())
       .then((json) => {
         setShop(json.shop);
-        setEnv(json.environment);
       });
   }, []);
 
@@ -35,10 +30,37 @@ export default function SettingsPage() {
         body: JSON.stringify(shop),
       });
       if (res.ok) {
+        const json = await res.json();
+        setShop(json.shop);
         setNotice("Shop details updated successfully.");
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveSocial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shop) return;
+    setSavingSocial(true);
+    setNotice("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          whatsappNumber: shop.whatsappNumber || "",
+          instagramHandle: shop.instagramHandle || "",
+          facebookPage: shop.facebookPage || "",
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setShop(json.shop);
+        setNotice("Social integration accounts saved.");
+      }
+    } finally {
+      setSavingSocial(false);
     }
   };
 
@@ -71,7 +93,7 @@ export default function SettingsPage() {
           <span>Settings & Integrations</span>
         </h1>
         <p className="text-sm text-ink-secondary">
-          Manage your shop profile, contact details for promotional posters, and connected services.
+          Manage your shop profile, contact details for promotional posters, and social sharing accounts.
         </p>
       </div>
 
@@ -153,67 +175,99 @@ export default function SettingsPage() {
           </form>
         </div>
 
-        {/* Service & API Status */}
+        {/* Social Media Integration Inputs */}
         <div className="space-y-5">
-          <div className="retail-card p-5 space-y-3">
-            <h2 className="text-base font-semibold text-ink-primary">
-              Service Configuration Status
-            </h2>
-            <p className="text-xs text-ink-secondary">
-              Configure API keys in <code className="bg-bg-secondary px-1.5 py-0.5 rounded">.env.local</code> (see <code className="bg-bg-secondary px-1.5 py-0.5 rounded">.env.example</code>).
-            </p>
+          <div className="retail-card p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-ink-primary">
+                Social Integrations
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Enter your store&apos;s WhatsApp, Instagram, and Facebook details for promotional campaigns.
+              </p>
+            </div>
 
-            <div className="space-y-2.5 pt-1">
-              <div className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between text-xs">
-                <span className="font-medium text-ink-primary">
-                  Supabase Database & Auth
-                </span>
-                {env?.supabaseConfigured ? (
-                  <span className="inline-flex items-center gap-1 text-status-success font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Configured
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-status-warning font-medium">
-                    <AlertCircle className="w-3.5 h-3.5" /> Local JSON Store Active
-                  </span>
-                )}
-              </div>
-
-              <div className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between text-xs">
-                <span className="font-medium text-ink-primary">
-                  Gemini AI (Voice, Bill OCR, Posters)
-                </span>
-                {env?.geminiConfigured ? (
-                  <span className="inline-flex items-center gap-1 text-status-success font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Configured
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-status-warning font-medium">
-                    <AlertCircle className="w-3.5 h-3.5" /> Missing GEMINI_API_KEY
-                  </span>
-                )}
-              </div>
-
-              {env?.socialIntegrations.map((s) => (
-                <div
-                  key={s.platform}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between text-xs"
-                >
-                  <span className="font-medium text-ink-primary capitalize">
-                    {s.platform} Integration
-                  </span>
+            <form onSubmit={handleSaveSocial} className="space-y-3.5">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="retail-label mb-0">WhatsApp Integration</label>
                   <span
-                    className={
-                      s.connected
-                        ? "text-status-success font-medium"
+                    className={`text-[11px] font-medium ${
+                      shop.whatsappNumber?.trim()
+                        ? "text-status-success"
                         : "text-ink-secondary"
-                    }
+                    }`}
                   >
-                    {s.connected ? "Connected" : "Not connected"}
+                    {shop.whatsappNumber?.trim() ? "Connected" : "Not connected"}
                   </span>
                 </div>
-              ))}
-            </div>
+                <input
+                  type="text"
+                  value={shop.whatsappNumber || ""}
+                  onChange={(e) =>
+                    setShop({ ...shop, whatsappNumber: e.target.value })
+                  }
+                  placeholder="e.g. +91 98765 43210"
+                  className="retail-input"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="retail-label mb-0">Instagram Integration</label>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      shop.instagramHandle?.trim()
+                        ? "text-status-success"
+                        : "text-ink-secondary"
+                    }`}
+                  >
+                    {shop.instagramHandle?.trim() ? "Connected" : "Not connected"}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={shop.instagramHandle || ""}
+                  onChange={(e) =>
+                    setShop({ ...shop, instagramHandle: e.target.value })
+                  }
+                  placeholder="e.g. @annapurnakirana"
+                  className="retail-input"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="retail-label mb-0">Facebook Integration</label>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      shop.facebookPage?.trim()
+                        ? "text-status-success"
+                        : "text-ink-secondary"
+                    }`}
+                  >
+                    {shop.facebookPage?.trim() ? "Connected" : "Not connected"}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={shop.facebookPage || ""}
+                  onChange={(e) =>
+                    setShop({ ...shop, facebookPage: e.target.value })
+                  }
+                  placeholder="e.g. facebook.com/annapurnakirana"
+                  className="retail-input"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSocial}
+                className="retail-btn-primary"
+              >
+                {savingSocial ? "Saving..." : "Save Social Integrations"}
+              </button>
+            </form>
           </div>
 
           <div className="retail-card p-5 space-y-3">

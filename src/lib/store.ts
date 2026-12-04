@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { RetailDatabase, SocialIntegrationStatus } from "@/types/retail";
+import { RetailDatabase, ShopProfile, SocialIntegrationStatus } from "@/types/retail";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "retailiq-db.json");
@@ -577,45 +577,63 @@ export function resetDatabase(): RetailDatabase {
   return seed;
 }
 
-export function getEnvironmentStatus() {
+export function getEnvironmentStatus(shop?: ShopProfile) {
   const supabaseConfigured = Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   );
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
-  const whatsappConfigured = Boolean(
+  const whatsappEnv = Boolean(
     process.env.WHATSAPP_BUSINESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
   );
-  const instagramConfigured = Boolean(
+  const instagramEnv = Boolean(
     process.env.INSTAGRAM_ACCESS_TOKEN &&
       process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID
   );
 
+  const whatsappSaved = Boolean(shop?.whatsappNumber?.trim());
+  const instagramSaved = Boolean(shop?.instagramHandle?.trim());
+  const facebookSaved = Boolean(shop?.facebookPage?.trim());
+
   const socialIntegrations: SocialIntegrationStatus[] = [
     {
       platform: "whatsapp",
-      connected: whatsappConfigured,
-      accountName: whatsappConfigured ? "WhatsApp Business Cloud API" : null,
-      configuredInEnv: whatsappConfigured,
-      note: whatsappConfigured
+      connected: whatsappEnv || whatsappSaved,
+      accountName: whatsappEnv
+        ? "WhatsApp Business Cloud API"
+        : whatsappSaved
+        ? shop!.whatsappNumber!.trim()
+        : null,
+      configuredInEnv: whatsappEnv,
+      note: whatsappEnv
         ? "Connected via WhatsApp Business Cloud API."
-        : "Not connected to WhatsApp Business API. Use one-tap WhatsApp share link or poster download.",
+        : whatsappSaved
+        ? `Saved WhatsApp number: ${shop!.whatsappNumber!.trim()}`
+        : "Add your WhatsApp Business number in Settings.",
     },
     {
       platform: "instagram",
-      connected: instagramConfigured,
-      accountName: instagramConfigured ? "Instagram Professional Account" : null,
-      configuredInEnv: instagramConfigured,
-      note: instagramConfigured
+      connected: instagramEnv || instagramSaved,
+      accountName: instagramEnv
+        ? "Instagram Professional Account"
+        : instagramSaved
+        ? shop!.instagramHandle!.trim()
+        : null,
+      configuredInEnv: instagramEnv,
+      note: instagramEnv
         ? "Connected via Instagram Graph API."
-        : "Instagram Graph API credentials not configured. Download poster to share directly from your phone.",
+        : instagramSaved
+        ? `Saved Instagram account: ${shop!.instagramHandle!.trim()}`
+        : "Add your Instagram handle in Settings.",
     },
     {
       platform: "facebook",
-      connected: false,
-      accountName: null,
+      connected: facebookSaved,
+      accountName: facebookSaved ? shop!.facebookPage!.trim() : null,
       configuredInEnv: false,
-      note: "Use native share or download poster image for Facebook Page posting.",
+      note: facebookSaved
+        ? `Saved Facebook page: ${shop!.facebookPage!.trim()}`
+        : "Add your Facebook Page name or URL in Settings.",
     },
   ];
 

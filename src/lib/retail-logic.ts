@@ -234,7 +234,7 @@ export function computeSmartSuggestions(
   for (const batch of db.batches) {
     if (batch.quantity <= 0) continue;
     const product = db.products.find(
-      (p) => p.id === batch.productId && !p.isArchived
+      (p) => p.id === batch.productId && !p.isArchived && !p.deletedAt
     );
     if (!product) continue;
 
@@ -307,7 +307,7 @@ export function computeSmartSuggestions(
 }
 
 export function computeDashboardAndAnalytics(db: RetailDatabase) {
-  const activeProducts = db.products.filter((p) => !p.isArchived);
+  const activeProducts = db.products.filter((p) => !p.isArchived && !p.deletedAt);
   const enriched = enrichProducts(activeProducts, db.batches);
 
   let availableStock = 0;
@@ -360,13 +360,62 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
   let costOfGoodsSold = 0;
   let totalDiscounts = 0;
 
-  const dailySalesMap = new Map<string, { date: string; revenue: number; profit: number }>();
-  const monthlySalesMap = new Map<string, { month: string; revenue: number; profit: number }>();
-  const categorySalesMap = new Map<string, { category: string; revenue: number; units: number }>();
+  const dailySalesMap = new Map<
+    string,
+    { date: string; revenue: number; profit: number; loss: number }
+  >();
+  const monthlySalesMap = new Map<
+    string,
+    { month: string; revenue: number; profit: number; loss: number }
+  >();
+  const categorySalesMap = new Map<
+    string,
+    { category: string; revenue: number; profit: number; loss: number; units: number }
+  >();
   const productVelocityMap = new Map<
     string,
-    { productId: string; name: string; unitsSold: number; revenue: number }
+    { productId: string; name: string; unitsSold: number; revenue: number; profit: number }
   >();
+
+  // Attribute expired batch losses to their expiry date & month
+  for (const prod of activeProducts) {
+    for (const batch of db.batches) {
+      if (batch.productId !== prod.id || batch.quantity <= 0) continue;
+      if (daysUntilExpiry(batch.expiryDate) < 0 && batch.expiryDate) {
+        const expLoss = Number((batch.purchasePrice * batch.quantity).toFixed(2));
+        const expDateKey = batch.expiryDate.slice(0, 10);
+        const expMonthKey = batch.expiryDate.slice(0, 7);
+
+        const dEntry = dailySalesMap.get(expDateKey) || {
+          date: expDateKey,
+          revenue: 0,
+          profit: 0,
+          loss: 0,
+        };
+        dEntry.loss = Number((dEntry.loss + expLoss).toFixed(2));
+        dailySalesMap.set(expDateKey, dEntry);
+
+        const mEntry = monthlySalesMap.get(expMonthKey) || {
+          month: expMonthKey,
+          revenue: 0,
+          profit: 0,
+          loss: 0,
+        };
+        mEntry.loss = Number((mEntry.loss + expLoss).toFixed(2));
+        monthlySalesMap.set(expMonthKey, mEntry);
+
+        const cEntry = categorySalesMap.get(prod.category) || {
+          category: prod.category,
+          revenue: 0,
+          profit: 0,
+          loss: 0,
+          units: 0,
+        };
+        cEntry.loss = Number((cEntry.loss + expLoss).toFixed(2));
+        categorySalesMap.set(prod.category, cEntry);
+      }
+    }
+  }
 
   for (const sale of db.sales) {
     const saleDateKey = sale.saleDate.slice(0, 10);
@@ -380,17 +429,27 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
     totalDiscounts += sale.totalDiscount;
 
     let saleCogs = 0;
+    let saleLoss = 0;
     for (const item of sale.items) {
-      saleCogs += item.purchasePrice * item.quantity;
+      const itemCost = item.purchasePrice * item.quantity;
+      const itemProfit = item.lineTotal - itemCost;
+      const itemLoss = itemProfit < 0 ? Math.abs(itemProfit) : 0;
+      saleCogs += itemCost;
+      saleLoss += itemLoss;
+
       const prod = db.products.find((p) => p.id === item.productId);
       const category = prod?.category || "Other";
 
       const catEntry = categorySalesMap.get(category) || {
         category,
         revenue: 0,
+        profit: 0,
+        loss: 0,
         units: 0,
       };
       catEntry.revenue += item.lineTotal;
+      catEntry.profit += itemProfit;
+      catEntry.loss += itemLoss;
       catEntry.units += item.quantity;
       categorySalesMap.set(category, catEntry);
 
@@ -399,9 +458,11 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
         name: item.productName,
         unitsSold: 0,
         revenue: 0,
+        profit: 0,
       };
       velEntry.unitsSold += item.quantity;
       velEntry.revenue += item.lineTotal;
+      velEntry.profit += itemProfit;
       productVelocityMap.set(item.productId, velEntry);
     }
 
@@ -412,18 +473,22 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
       date: saleDateKey,
       revenue: 0,
       profit: 0,
+      loss: 0,
     };
     dEntry.revenue += sale.totalAmount;
     dEntry.profit += saleProfit;
+    dEntry.loss = Number((dEntry.loss + saleLoss).toFixed(2));
     dailySalesMap.set(saleDateKey, dEntry);
 
     const mEntry = monthlySalesMap.get(saleMonthKey) || {
       month: saleMonthKey,
       revenue: 0,
       profit: 0,
+      loss: 0,
     };
     mEntry.revenue += sale.totalAmount;
     mEntry.profit += saleProfit;
+    mEntry.loss = Number((mEntry.loss + saleLoss).toFixed(2));
     monthlySalesMap.set(saleMonthKey, mEntry);
   }
 
@@ -441,6 +506,7 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
           name: p.name,
           unitsSold: 0,
           revenue: 0,
+          profit: 0,
         }
       );
     })
@@ -453,6 +519,52 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
 
   const monthlySales = Array.from(monthlySalesMap.values())
     .sort((a, b) => a.month.localeCompare(b.month))
+    .slice(-6);
+
+  // Stock Summary (Daily, Weekly, Monthly) from stock movements
+  const dailyStockMap = new Map<string, { label: string; stockIn: number; stockOut: number }>();
+  const weeklyStockMap = new Map<string, { label: string; stockIn: number; stockOut: number }>();
+  const monthlyStockMap = new Map<string, { label: string; stockIn: number; stockOut: number }>();
+
+  const getWeekStartKey = (isoDate: string) => {
+    const d = new Date(isoDate);
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(d.setDate(diff));
+    return monday.toISOString().slice(0, 10);
+  };
+
+  for (const mov of db.movements) {
+    const dayKey = mov.createdAt.slice(0, 10);
+    const weekKey = getWeekStartKey(mov.createdAt);
+    const monthKey = mov.createdAt.slice(0, 7);
+    const qtyIn = mov.quantityChange > 0 ? mov.quantityChange : 0;
+    const qtyOut = mov.quantityChange < 0 ? Math.abs(mov.quantityChange) : 0;
+
+    const d = dailyStockMap.get(dayKey) || { label: dayKey, stockIn: 0, stockOut: 0 };
+    d.stockIn += qtyIn;
+    d.stockOut += qtyOut;
+    dailyStockMap.set(dayKey, d);
+
+    const w = weeklyStockMap.get(weekKey) || { label: `Wk ${weekKey}`, stockIn: 0, stockOut: 0 };
+    w.stockIn += qtyIn;
+    w.stockOut += qtyOut;
+    weeklyStockMap.set(weekKey, w);
+
+    const m = monthlyStockMap.get(monthKey) || { label: monthKey, stockIn: 0, stockOut: 0 };
+    m.stockIn += qtyIn;
+    m.stockOut += qtyOut;
+    monthlyStockMap.set(monthKey, m);
+  }
+
+  const dailyStockSummary = Array.from(dailyStockMap.values())
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .slice(-14);
+  const weeklyStockSummary = Array.from(weeklyStockMap.values())
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .slice(-8);
+  const monthlyStockSummary = Array.from(monthlyStockMap.values())
+    .sort((a, b) => a.label.localeCompare(b.label))
     .slice(-6);
 
   return {
@@ -477,6 +589,9 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
       slowMoving,
       dailySales,
       monthlySales,
+      dailyStockSummary,
+      weeklyStockSummary,
+      monthlyStockSummary,
       categorySales: Array.from(categorySalesMap.values()),
       categoryStock: Array.from(categoryStockMap.values()),
     },

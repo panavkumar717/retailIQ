@@ -10,7 +10,7 @@ export async function GET() {
   const db = readDatabase();
   return NextResponse.json({
     shop: db.shop,
-    environment: getEnvironmentStatus(),
+    environment: getEnvironmentStatus(db.shop),
   });
 }
 
@@ -32,10 +32,25 @@ export async function PATCH(request: NextRequest) {
       address: typeof body.address === "string" ? body.address.trim() : db.shop.address,
       gstNumber:
         typeof body.gstNumber === "string" ? body.gstNumber.trim() : db.shop.gstNumber,
+      whatsappNumber:
+        typeof body.whatsappNumber === "string"
+          ? body.whatsappNumber.trim()
+          : db.shop.whatsappNumber,
+      instagramHandle:
+        typeof body.instagramHandle === "string"
+          ? body.instagramHandle.trim()
+          : db.shop.instagramHandle,
+      facebookPage:
+        typeof body.facebookPage === "string"
+          ? body.facebookPage.trim()
+          : db.shop.facebookPage,
     };
 
     writeDatabase(db);
-    return NextResponse.json({ shop: db.shop });
+    return NextResponse.json({
+      shop: db.shop,
+      environment: getEnvironmentStatus(db.shop),
+    });
   } catch (error) {
     console.error("PATCH /api/settings error:", error);
     return NextResponse.json(
