@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (typeof comboPrice !== "number" || comboPrice < 0) {
+    if (typeof comboPrice !== "number" || Number.isNaN(comboPrice) || comboPrice < 0) {
       return NextResponse.json(
         { error: "Enter a valid combo price." },
         { status: 400 }
@@ -65,6 +65,12 @@ export async function POST(request: NextRequest) {
 
     regularTotal = Number(regularTotal.toFixed(2));
     const finalComboPrice = Number(comboPrice.toFixed(2));
+    if (regularTotal > 0 && finalComboPrice > regularTotal) {
+      return NextResponse.json(
+        { error: "Combo offer price cannot exceed the regular total." },
+        { status: 400 }
+      );
+    }
     const savings = Number(Math.max(0, regularTotal - finalComboPrice).toFixed(2));
 
     const combo: ComboOffer = {

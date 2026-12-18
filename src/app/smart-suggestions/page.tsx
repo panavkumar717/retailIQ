@@ -111,16 +111,21 @@ export default function SmartSuggestionsPage() {
     }
   };
 
-  const regularTotal = useMemo(() => {
-    return Number(
-      comboItems
-        .reduce((sum, line) => {
-          const prod = products.find((p) => p.id === line.productId);
-          const price = prod?.batches[0]?.sellingPrice ?? 0;
-          return sum + price * (Number(line.quantity) || 1);
-        }, 0)
-        .toFixed(2)
-    );
+  const { regularTotal, mrpTotal } = useMemo(() => {
+    let reg = 0;
+    let mrp = 0;
+    for (const line of comboItems) {
+      const prod = products.find((p) => p.id === line.productId);
+      const qty = Number(line.quantity) || 1;
+      const sell = prod?.batches[0]?.sellingPrice ?? 0;
+      const itemMrp = prod?.batches[0]?.mrp || sell;
+      reg += sell * qty;
+      mrp += itemMrp * qty;
+    }
+    return {
+      regularTotal: Number(reg.toFixed(2)),
+      mrpTotal: Number(mrp.toFixed(2)),
+    };
   }, [comboItems, products]);
 
   const parsedComboPrice = Number(comboPrice);
@@ -136,6 +141,15 @@ export default function SmartSuggestionsPage() {
     const validItems = comboItems.filter((i) => i.productId && i.quantity > 0);
     if (validItems.length < 2) {
       setErrorMsg("Please select at least 2 products for your combo offer.");
+      return;
+    }
+    const numericComboPrice = Number(comboPrice);
+    if (comboPrice === "" || Number.isNaN(numericComboPrice) || numericComboPrice < 0) {
+      setErrorMsg("Combo offer price cannot be negative.");
+      return;
+    }
+    if (regularTotal > 0 && numericComboPrice > regularTotal) {
+      setErrorMsg("Combo offer price cannot exceed the regular total.");
       return;
     }
 
@@ -295,7 +309,7 @@ export default function SmartSuggestionsPage() {
                     <option value="">Select product...</option>
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} (₹{p.batches[0]?.sellingPrice ?? 0})
+                        {p.name} (Sell ₹{p.batches[0]?.sellingPrice ?? 0} · MRP ₹{p.batches[0]?.mrp ?? 0})
                       </option>
                     ))}
                   </select>
@@ -343,14 +357,30 @@ export default function SmartSuggestionsPage() {
                   type="number"
                   step="0.01"
                   min={0}
+                  max={regularTotal > 0 ? regularTotal : undefined}
                   value={comboPrice}
-                  onChange={(e) => setComboPrice(e.target.value)}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === "") {
+                      setComboPrice("");
+                      return;
+                    }
+                    if (raw.includes("-")) return;
+                    const next = Number(raw);
+                    if (Number.isNaN(next) || next < 0) return;
+                    setComboPrice(
+                      regularTotal > 0 && next > regularTotal ? String(regularTotal) : raw
+                    );
+                  }}
                   placeholder="Enter bundle price"
                   className="retail-input"
                 />
               </div>
               <div className="p-3 rounded-lg bg-bg-main border border-border-warm flex flex-col justify-center">
                 <p className="text-[11px] text-ink-secondary">
+                  MRP Total: <span className="font-semibold text-ink-primary">₹{mrpTotal}</span>
+                </p>
+                <p className="text-[11px] text-ink-secondary mt-0.5">
                   Regular Total: <span className="font-semibold text-ink-primary">₹{regularTotal}</span>
                 </p>
                 <p className="text-xs font-semibold text-status-success mt-0.5">
