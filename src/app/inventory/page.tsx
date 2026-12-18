@@ -56,7 +56,7 @@ export default function InventoryPage() {
   const [expiryFilter, setExpiryFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
-  type StockView = "active" | "all" | "archived" | "reserved" | "low_available";
+  type StockView = "active" | "all" | "expired" | "archived" | "reserved" | "low_available";
   const [stockView, setStockView] = useState<StockView>("active");
   const [tab, setTab] = useState<"products" | "orders">("products");
   const [reservationProduct, setReservationProduct] = useState<ProductWithBatches | null>(null);
@@ -92,11 +92,87 @@ export default function InventoryPage() {
   }, [loadProducts]);
 
   const filtered = useMemo(() => {
-    return products.filter((p) => {
+    const viewAdjusted = products
+      .map((p): ProductWithBatches | null => {
+        if (!showDeleted && stockView === "active") {
+          if (p.isArchived) return null;
+          const activeBatches = p.batches.filter((b) => daysLeft(b.expiryDate) >= 0);
+          if (p.batches.length > 0 && activeBatches.length === 0) return null;
+          const totalQuantity = activeBatches.reduce((sum, b) => sum + b.quantity, 0);
+          const reservedQuantity = activeBatches.reduce(
+            (sum, b) => sum + (b.reservedQuantity || 0),
+            0
+          );
+          const availableQuantity = activeBatches.reduce(
+            (sum, b) =>
+              sum + (b.availableQuantity ?? Math.max(0, b.quantity - (b.reservedQuantity || 0))),
+            0
+          );
+          const earliestExpiry =
+            activeBatches
+              .filter((b) => b.quantity > 0 && b.expiryDate)
+              .map((b) => b.expiryDate)
+              .sort()[0] || "";
+          const status: ProductWithBatches["status"] =
+            availableQuantity <= 0
+              ? "out_of_stock"
+              : activeBatches.some(
+                  (b) => b.quantity > 0 && daysLeft(b.expiryDate) >= 0 && daysLeft(b.expiryDate) <= 7
+                )
+              ? "expiring_soon"
+              : availableQuantity <= p.lowStockThreshold
+              ? "low_stock"
+              : "in_stock";
+          return {
+            ...p,
+            batches: activeBatches,
+            totalQuantity,
+            reservedQuantity,
+            availableQuantity,
+            earliestExpiry,
+            status,
+          };
+        }
+
+        if (!showDeleted && stockView === "expired") {
+          const expiredBatches = p.batches.filter(
+            (b) => b.quantity > 0 && daysLeft(b.expiryDate) < 0
+          );
+          if (expiredBatches.length === 0) return null;
+          const totalQuantity = expiredBatches.reduce((sum, b) => sum + b.quantity, 0);
+          const reservedQuantity = expiredBatches.reduce(
+            (sum, b) => sum + (b.reservedQuantity || 0),
+            0
+          );
+          const availableQuantity = expiredBatches.reduce(
+            (sum, b) =>
+              sum + (b.availableQuantity ?? Math.max(0, b.quantity - (b.reservedQuantity || 0))),
+            0
+          );
+          const earliestExpiry =
+            expiredBatches
+              .filter((b) => b.expiryDate)
+              .map((b) => b.expiryDate)
+              .sort()[0] || "";
+          return {
+            ...p,
+            batches: expiredBatches,
+            totalQuantity,
+            reservedQuantity,
+            availableQuantity,
+            earliestExpiry,
+            status: "expired",
+          };
+        }
+
+        return p;
+      })
+      .filter((p): p is ProductWithBatches => p !== null);
+
+    return viewAdjusted.filter((p) => {
       if (!showDeleted) {
         const available = p.availableQuantity ?? p.totalQuantity;
         // Manually archived products and order-reserved stock are tracked separately.
-        if (stockView === "active" && p.isArchived) return false;
         if (stockView === "archived" && !p.isArchived) return false;
         if (stockView === "reserved" && (p.reservedQuantity || 0) <= 0) return false;
         if (stockView === "low_available") {
@@ -421,6 +497,7 @@ export default function InventoryPage() {
         >
           <option value="active">Active products</option>
           <option value="all">All products</option>
+          <option value="expired">Expired</option>
           <option value="archived">Manually archived</option>
           <option value="reserved">With reserved quantities</option>
           <option value="low_available">Low available stock</option>
