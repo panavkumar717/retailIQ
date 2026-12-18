@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { AddProductModal } from "@/components/AddProductModal";
 import {
   Package,
   Boxes,
@@ -96,14 +97,23 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [stockMode, setStockMode] = useState<"daily" | "weekly" | "monthly">("daily");
+  const [addModalOpen, setAddModalOpen] = useState(false);
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard");
+      const json = await res.json();
+      setData(json);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/dashboard")
-      .then((res) => res.json())
-      .then((json) => setData(json))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, []);
+    loadDashboard();
+  }, [loadDashboard]);
 
   if (loading) {
     return (
@@ -213,10 +223,14 @@ export default function DashboardPage() {
             <ShoppingBag className="w-4 h-4 text-accent-olive" />
             <span>Record Counter Sale</span>
           </Link>
-          <Link href="/inventory?add=1" className="retail-btn-primary">
+          <button
+            type="button"
+            onClick={() => setAddModalOpen(true)}
+            className="retail-btn-primary"
+          >
             <Plus className="w-4 h-4" />
             <span>Add Product</span>
-          </Link>
+          </button>
         </div>
       </div>
 
@@ -536,6 +550,12 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      <AddProductModal
+        open={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        onSaved={loadDashboard}
+      />
     </div>
   );
 }

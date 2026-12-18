@@ -26,6 +26,7 @@ import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 import { InventoryOrdersSection } from "@/components/InventoryOrdersSection";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/ActionMenu";
 import { ReservationDetailsModal } from "@/components/ReservationDetailsModal";
+import { AddProductModal } from "@/components/AddProductModal";
 
 const CATEGORIES = [
   "Biscuits & Snacks",
@@ -68,26 +69,7 @@ export default function InventoryPage() {
   const [editingBatch, setEditingBatch] = useState<InventoryBatch | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<ProductWithBatches | null>(null);
   const [qrPreview, setQrPreview] = useState<{ batch: InventoryBatch; productName: string; dataUrl: string } | null>(null);
-
-  // Add Form State
-  const [form, setForm] = useState({
-    name: "",
-    brand: "",
-    category: "Biscuits & Snacks",
-    unit: "packets",
-    lowStockThreshold: 10,
-    imageUrl: "",
-    barcode: "",
-    batchNumber: "",
-    quantity: 10,
-    purchasePrice: 0,
-    sellingPrice: 0,
-    mrp: 0,
-    manufacturingDate: "",
-    expiryDate: "",
-  });
   const [saving, setSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -155,54 +137,6 @@ export default function InventoryPage() {
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const handleAddProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setErrorMsg("");
-    try {
-      const res = await fetch("/api/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-          lowStockThreshold: Number(form.lowStockThreshold),
-          quantity: Number(form.quantity),
-          purchasePrice: Number(form.purchasePrice),
-          sellingPrice: Number(form.sellingPrice),
-          mrp: Number(form.mrp),
-          source: "IN_MANUAL",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setErrorMsg(json.error || "Failed to save product");
-      } else {
-        setAddModalOpen(false);
-        setForm({
-          name: "",
-          brand: "",
-          category: "Biscuits & Snacks",
-          unit: "packets",
-          lowStockThreshold: 10,
-          imageUrl: "",
-          barcode: "",
-          batchNumber: "",
-          quantity: 10,
-          purchasePrice: 0,
-          sellingPrice: 0,
-          mrp: 0,
-          manufacturingDate: "",
-          expiryDate: "",
-        });
-        await loadProducts();
-      }
-    } catch {
-      setErrorMsg("Network error while saving product.");
-    } finally {
-      setSaving(false);
-    }
   };
 
   const openEditModal = (product: ProductWithBatches, batchId?: string) => {
@@ -861,227 +795,11 @@ export default function InventoryPage() {
       )}
 
       {/* Add Product / Batch Modal */}
-      {addModalOpen && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-ink-primary">
-                Add Product / New Stock Batch
-              </h2>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(false)}
-                className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {errorMsg && (
-              <div className="mb-4 p-3 rounded-lg bg-status-danger-bg text-status-danger text-xs">
-                {errorMsg}
-              </div>
-            )}
-            <form onSubmit={handleAddProduct} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="sm:col-span-2">
-                  <label className="retail-label">Product Image</label>
-                  <div className="flex items-center gap-3">
-                    <ProductThumbnail
-                      name={form.name || "PR"}
-                      category={form.category}
-                      imageUrl={form.imageUrl}
-                      size="lg"
-                    />
-                    <div className="flex-1 space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <label className="retail-btn-secondary py-1.5 px-3 text-xs cursor-pointer">
-                          <ImagePlus className="w-3.5 h-3.5" />
-                          <span>Upload Photo</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              const dataUrl = await resizeImageFile(file);
-                              setForm((prev) => ({ ...prev, imageUrl: dataUrl }));
-                            }}
-                          />
-                        </label>
-                        {form.imageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setForm({ ...form, imageUrl: "" })}
-                            className="retail-btn-secondary py-1.5 px-3 text-xs"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="url"
-                        value={form.imageUrl.startsWith("data:") ? "" : form.imageUrl}
-                        onChange={(e) =>
-                          setForm({ ...form, imageUrl: e.target.value })
-                        }
-                        placeholder="Or paste image URL (https://...)"
-                        className="retail-input py-1.5 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="retail-label">Product Name *</label>
-                  <input
-                    required
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="e.g. Good Day Butter Biscuits"
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Brand</label>
-                  <input
-                    value={form.brand}
-                    onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                    placeholder="e.g. Britannia"
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Category *</label>
-                  <select
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    className="retail-input"
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="retail-label">Quantity *</label>
-                  <input
-                    required
-                    type="number"
-                    min={0}
-                    value={form.quantity}
-                    onChange={(e) =>
-                      setForm({ ...form, quantity: Number(e.target.value) })
-                    }
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Unit</label>
-                  <input
-                    value={form.unit}
-                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                    placeholder="packets / pieces / kg"
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Purchase Price (₹) *</label>
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={form.purchasePrice}
-                    onChange={(e) =>
-                      setForm({ ...form, purchasePrice: Number(e.target.value) })
-                    }
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Selling Price (₹) *</label>
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={form.sellingPrice}
-                    onChange={(e) =>
-                      setForm({ ...form, sellingPrice: Number(e.target.value) })
-                    }
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">MRP (₹) *</label>
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={form.mrp}
-                    onChange={(e) =>
-                      setForm({ ...form, mrp: Number(e.target.value) })
-                    }
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Batch Number</label>
-                  <input
-                    value={form.batchNumber}
-                    onChange={(e) =>
-                      setForm({ ...form, batchNumber: e.target.value })
-                    }
-                    placeholder="Auto-generated if blank"
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Manufacturing Date</label>
-                  <input
-                    type="date"
-                    value={form.manufacturingDate}
-                    onChange={(e) =>
-                      setForm({ ...form, manufacturingDate: e.target.value })
-                    }
-                    className="retail-input"
-                  />
-                </div>
-                <div>
-                  <label className="retail-label">Expiry Date</label>
-                  <input
-                    type="date"
-                    value={form.expiryDate}
-                    onChange={(e) =>
-                      setForm({ ...form, expiryDate: e.target.value })
-                    }
-                    className="retail-input"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAddModalOpen(false)}
-                  className="retail-btn-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="retail-btn-primary"
-                >
-                  {saving ? "Saving..." : "Save to Inventory"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <AddProductModal
+        open={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        onSaved={loadProducts}
+      />
 
       {/* Edit Product & Batch Price Modal */}
       {editingProduct && (
