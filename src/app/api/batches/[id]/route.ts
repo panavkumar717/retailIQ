@@ -92,3 +92,55 @@ export async function PATCH(
     );
   }
 }
+
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const db = readDatabase();
+    const batch = db.batches.find((b) => b.id === id);
+
+    if (!batch) {
+      return NextResponse.json({ error: "Batch not found" }, { status: 404 });
+    }
+
+    const reservedUnits = reservedUnitsForBatch(db, batch.id);
+    if (reservedUnits > 0) {
+      return NextResponse.json(
+        {
+          error: `${reservedUnits} unit(s) of this batch are reserved for pending customer orders and cannot be deleted.`,
+          code: "BATCH_RESERVED",
+        },
+        { status: 409 }
+      );
+    }
+
+    const product = db.products.find((p) => p.id === batch.productId);
+    db.batches = db.batches.filter((b) => b.id !== id);
+
+    if (batch.quantity > 0 && product) {
+      db.movements.unshift({
+        id: `mov_${Date.now()}`,
+        productId: product.id,
+        productName: product.name,
+        batchId: batch.id,
+        batchNumber: batch.batchNumber,
+        movementType: "ADJUSTMENT",
+        quantityChange: -batch.quantity,
+        reason: `Deleted expired batch (${batch.batchNumber})`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    writeDatabase(db);
+    return NextResponse.json({ deleted: true, batchId: id });
+  } catch (error) {
+    console.error("DELETE /api/batches/[id] error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete batch" },
+      { status: 500 }
+    );
+  }
+}

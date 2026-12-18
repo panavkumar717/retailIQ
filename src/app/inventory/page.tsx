@@ -215,6 +215,17 @@ export default function InventoryPage() {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const handleDeleteBatch = async (batch: InventoryBatch) => {
+    setActionError("");
+    const res = await fetch(`/api/batches/${batch.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setActionError(json.error || "Could not delete batch.");
+      return;
+    }
+    await loadProducts();
+  };
+
   const openEditModal = (product: ProductWithBatches, batchId?: string) => {
     setEditingProduct({ ...product });
     const chosen =
@@ -718,14 +729,27 @@ export default function InventoryPage() {
                                         </span>
                                       </p>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => openBatchQr(b, prod.name)}
-                                      className="retail-btn-secondary py-1.5 px-2.5 text-xs"
-                                    >
-                                      <QrCode className="w-3.5 h-3.5" />
-                                      <span>QR</span>
-                                    </button>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => openBatchQr(b, prod.name)}
+                                        className="retail-btn-secondary py-1.5 px-2.5 text-xs"
+                                      >
+                                        <QrCode className="w-3.5 h-3.5" />
+                                        <span>QR</span>
+                                      </button>
+                                      {d < 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteBatch(b)}
+                                          className="retail-btn-danger py-1.5 px-2.5 text-xs"
+                                          title={`Delete expired batch ${b.batchNumber}`}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                          <span>Delete Batch</span>
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -848,13 +872,25 @@ export default function InventoryPage() {
                               Exp: {b.expiryDate || "N/A"} · ₹{b.sellingPrice}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => openBatchQr(b, prod.name)}
-                            className="retail-btn-secondary py-1 px-2 text-xs"
-                          >
-                            QR
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openBatchQr(b, prod.name)}
+                              className="retail-btn-secondary py-1 px-2 text-xs"
+                            >
+                              QR
+                            </button>
+                            {daysLeft(b.expiryDate) < 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteBatch(b)}
+                                className="retail-btn-danger py-1 px-2 text-xs"
+                                title={`Delete expired batch ${b.batchNumber}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
