@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +17,7 @@ import {
   X,
   AlertCircle,
   ClipboardList,
+  CheckCircle2,
 } from "lucide-react";
 import { saveOrderCredential } from "@/lib/order-client";
 import { Campaign, ComboOffer } from "@/types/retail";
@@ -74,6 +75,14 @@ export default function CustomerStorePortal() {
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "" });
   const [placing, setPlacing] = useState(false);
   const [orderError, setOrderError] = useState("");
+  const [addedToast, setAddedToast] = useState<{ id: number; name: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const loadStorefront = useCallback(() => {
     return fetch("/api/storefront", { cache: "no-store" })
@@ -124,6 +133,9 @@ export default function CustomerStorePortal() {
       }
       return [...prev, { key, name, price, qty: 1, max }];
     });
+    setAddedToast({ id: Date.now(), name });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setAddedToast(null), 2400);
   };
 
   const setCartQty = (key: string, qty: number) => {
@@ -547,6 +559,35 @@ export default function CustomerStorePortal() {
           )}
         </section>
       </main>
+
+      {/* Added to Cart Pop-up Toast */}
+      {addedToast && (
+        <div
+          key={addedToast.id}
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 left-5 sm:left-auto z-40 max-w-sm ml-auto animate-cart-pop"
+        >
+          <div className="bg-ink-primary text-white px-4 py-3 rounded-xl shadow-lg border border-white/10 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-accent-sage shrink-0" />
+              <p className="text-xs sm:text-sm font-medium truncate">
+                Added <span className="font-semibold">{addedToast.name}</span> to cart
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAddedToast(null);
+                setCartOpen(true);
+              }}
+              className="text-xs font-semibold text-accent-sage hover:text-white shrink-0 underline underline-offset-2"
+            >
+              View Bag
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Order Bag Drawer */}
       {cartOpen && (
