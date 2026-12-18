@@ -223,6 +223,12 @@ export default function VoiceEntryPage() {
   };
 
   const submitSave = async () => {
+    const mrpVal = Number(form.mrp || 0);
+    const sellVal = Number(form.sellingPrice || 0);
+    if (mrpVal > 0 && sellVal > mrpVal) {
+      setNotice({ type: "error", text: "Selling price cannot be greater than MRP." });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {
@@ -463,10 +469,17 @@ export default function VoiceEntryPage() {
                   type="number"
                   step="0.01"
                   min={0}
+                  max={Number(form.mrp) > 0 ? Number(form.mrp) : undefined}
                   value={form.sellingPrice}
-                  onChange={(e) =>
-                    setForm({ ...form, sellingPrice: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const mrpVal = Number(form.mrp);
+                    const next = Number(e.target.value);
+                    const clamped =
+                      mrpVal > 0 && !Number.isNaN(next) && next > mrpVal
+                        ? String(mrpVal)
+                        : e.target.value;
+                    setForm({ ...form, sellingPrice: clamped });
+                  }}
                   placeholder="e.g. 10"
                   className="retail-input"
                 />

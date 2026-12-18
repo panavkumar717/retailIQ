@@ -193,6 +193,11 @@ export default function InventoryPage() {
       if (editingBatch) {
         const mrpVal = Number(editingBatch.mrp);
         const sellVal = Number(editingBatch.sellingPrice);
+        if (mrpVal > 0 && sellVal > mrpVal) {
+          setActionError("Selling price cannot be greater than MRP.");
+          setSaving(false);
+          return;
+        }
         const discountPercent =
           mrpVal > 0 && sellVal < mrpVal
             ? Number((((mrpVal - sellVal) / mrpVal) * 100).toFixed(2))
@@ -1015,14 +1020,19 @@ export default function InventoryPage() {
                         type="number"
                         step="0.01"
                         min={0}
+                        max={editingBatch.mrp > 0 ? editingBatch.mrp : undefined}
                         required
                         value={editingBatch.sellingPrice}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
                           setEditingBatch({
                             ...editingBatch,
-                            sellingPrice: Number(e.target.value),
-                          })
-                        }
+                            sellingPrice:
+                              editingBatch.mrp > 0
+                                ? Math.min(next, editingBatch.mrp)
+                                : next,
+                          });
+                        }}
                         className="retail-input"
                       />
                     </div>

@@ -22,6 +22,9 @@ const createProductSchema = z.object({
   manufacturingDate: z.string().optional().default(""),
   expiryDate: z.string().optional().default(""),
   source: z.enum(["IN_QR", "IN_VOICE", "IN_MANUAL"]).optional().default("IN_MANUAL"),
+}).refine((d) => !(d.mrp > 0 && d.sellingPrice > d.mrp), {
+  message: "Selling price cannot be greater than MRP",
+  path: ["sellingPrice"],
 });
 
 export async function GET(request: NextRequest) {

@@ -68,6 +68,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (batch.mrp > 0 && finalPrice > batch.mrp) {
+      return NextResponse.json(
+        { error: "Selling price cannot be greater than MRP" },
+        { status: 400 }
+      );
+    }
+
     if (finalPrice < batch.purchasePrice && !confirmBelowCost) {
       return NextResponse.json(
         {

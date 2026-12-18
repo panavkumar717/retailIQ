@@ -195,6 +195,10 @@ export default function QrScannerPage() {
 
   const handleSaveStock = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (Number(form.mrp) > 0 && Number(form.sellingPrice) > Number(form.mrp)) {
+      setScanError("Selling price cannot be greater than MRP.");
+      return;
+    }
     setSaving(true);
     setScanError("");
     try {
@@ -452,10 +456,15 @@ export default function QrScannerPage() {
                   type="number"
                   step="0.01"
                   min={0}
+                  max={form.mrp > 0 ? form.mrp : undefined}
                   value={form.sellingPrice}
-                  onChange={(e) =>
-                    setForm({ ...form, sellingPrice: Number(e.target.value) })
-                  }
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setForm({
+                      ...form,
+                      sellingPrice: form.mrp > 0 ? Math.min(next, form.mrp) : next,
+                    });
+                  }}
                   className="retail-input"
                 />
               </div>

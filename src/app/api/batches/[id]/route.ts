@@ -33,6 +33,19 @@ export async function PATCH(
       }
     }
 
+    const nextSell =
+      typeof body.sellingPrice === "number" && body.sellingPrice >= 0
+        ? body.sellingPrice
+        : batch.sellingPrice;
+    const nextMrp =
+      typeof body.mrp === "number" && body.mrp >= 0 ? body.mrp : batch.mrp;
+    if (nextMrp > 0 && nextSell > nextMrp) {
+      return NextResponse.json(
+        { error: "Selling price cannot be greater than MRP" },
+        { status: 400 }
+      );
+    }
+
     if (typeof body.quantity === "number" && body.quantity >= 0) {
       batch.quantity = Math.floor(body.quantity);
     }
