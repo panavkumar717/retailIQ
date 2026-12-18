@@ -52,6 +52,24 @@ export default function BillsSalesPage() {
     const validLines = manualItems.filter((i) => i.productId && i.quantity > 0);
     if (validLines.length === 0) return;
 
+    const requestedByProduct = new Map<string, number>();
+    for (const line of validLines) {
+      requestedByProduct.set(
+        line.productId,
+        (requestedByProduct.get(line.productId) || 0) + line.quantity
+      );
+    }
+    for (const [productId, requestedQty] of requestedByProduct) {
+      const prod = products.find((p) => p.id === productId);
+      if (prod && requestedQty > prod.totalQuantity) {
+        setNotice({
+          type: "error",
+          text: `Quantity for "${prod.name}" (${requestedQty}) exceeds active stock (${prod.totalQuantity} ${prod.unit}).`,
+        });
+        return;
+      }
+    }
+
     setRecordingSale(true);
     setNotice(null);
     try {
@@ -118,14 +136,22 @@ export default function BillsSalesPage() {
             <span>Record Counter Sale</span>
           </h2>
           <form onSubmit={handleRecordManualSale} className="space-y-3">
-            {manualItems.map((line, idx) => (
+            {manualItems.map((line, idx) => {
+              const selectedProduct = products.find((p) => p.id === line.productId);
+              const maxStock = selectedProduct?.totalQuantity;
+              return (
               <div key={idx} className="flex gap-2 items-center">
                 <select
                   required
                   value={line.productId}
                   onChange={(e) => {
+                    const nextId = e.target.value;
+                    const nextProd = products.find((p) => p.id === nextId);
                     const copy = [...manualItems];
-                    copy[idx].productId = e.target.value;
+                    copy[idx].productId = nextId;
+                    if (nextProd && copy[idx].quantity > nextProd.totalQuantity) {
+                      copy[idx].quantity = Math.max(1, nextProd.totalQuantity);
+                    }
                     setManualItems(copy);
                   }}
                   className="retail-input flex-1"
@@ -143,11 +169,15 @@ export default function BillsSalesPage() {
                 <input
                   type="number"
                   min={1}
+                  max={maxStock}
                   required
                   value={line.quantity}
                   onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    const nextQty = Number.isNaN(raw) ? 1 : Math.max(1, Math.floor(raw));
                     const copy = [...manualItems];
-                    copy[idx].quantity = Number(e.target.value);
+                    copy[idx].quantity =
+                      maxStock !== undefined ? Math.min(nextQty, maxStock) : nextQty;
                     setManualItems(copy);
                   }}
                   className="retail-input w-24"
@@ -164,7 +194,8 @@ export default function BillsSalesPage() {
                   </button>
                 )}
               </div>
-            ))}
+              );
+            })}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button

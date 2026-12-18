@@ -13,7 +13,7 @@ import {
   ShieldAlert,
   QrCode,
   Mic,
-  Receipt,
+  ShoppingBag,
   Plus,
   ArrowRight,
   Sparkles,
@@ -210,8 +210,8 @@ export default function DashboardPage() {
             <span>Voice Entry</span>
           </Link>
           <Link href="/bills-sales" className="retail-btn-secondary">
-            <Receipt className="w-4 h-4 text-accent-olive" />
-            <span>Upload Bill</span>
+            <ShoppingBag className="w-4 h-4 text-accent-olive" />
+            <span>Record Counter Sale</span>
           </Link>
           <Link href="/inventory?add=1" className="retail-btn-primary">
             <Plus className="w-4 h-4" />
