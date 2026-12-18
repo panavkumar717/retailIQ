@@ -88,6 +88,7 @@ export default function QrScannerPage() {
   const handleLookup = async (code: string) => {
     if (!code.trim()) return;
     setLookupStatus("Checking product registry...");
+    setScanError("");
     setOrderProblem("");
     setSavedQrUrl("");
     setSavedBatchLabel("");
@@ -113,6 +114,15 @@ export default function QrScannerPage() {
         }
         return;
       }
+
+      if (json.alreadyScanned) {
+        setOrderPanel(null);
+        setScanResult("idle");
+        setLookupStatus("");
+        setScanError(json.error || "This batch QR has already been scanned.");
+        return;
+      }
+
       setOrderPanel(null);
       setScanResult("product");
 

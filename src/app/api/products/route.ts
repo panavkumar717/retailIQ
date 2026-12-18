@@ -66,6 +66,21 @@ export async function POST(request: NextRequest) {
     const db = readDatabase();
     const now = new Date().toISOString();
 
+    const requestedBatchNumber = data.batchNumber?.trim();
+    if (
+      requestedBatchNumber &&
+      db.batches.some(
+        (b) => b.batchNumber.toLowerCase() === requestedBatchNumber.toLowerCase()
+      )
+    ) {
+      return NextResponse.json(
+        {
+          error: `Batch "${requestedBatchNumber}" already exists in inventory and cannot be scanned again.`,
+        },
+        { status: 409 }
+      );
+    }
+
     let product: Product | undefined;
 
     if (data.productId) {

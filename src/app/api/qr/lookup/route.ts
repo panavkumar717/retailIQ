@@ -56,16 +56,22 @@ export async function POST(request: NextRequest) {
       const parsed = JSON.parse(trimmed);
       if (parsed && parsed.batchId) {
         const batch = db.batches.find((b) => b.id === parsed.batchId);
-        const product = batch
-          ? db.products.find((p) => p.id === batch.productId)
-          : db.products.find((p) => p.id === parsed.productId);
+        if (batch) {
+          return NextResponse.json({
+            matched: false,
+            alreadyScanned: true,
+            matchType: "retail_iq_batch",
+            error: `Batch "${batch.batchNumber}" has already been scanned and added to inventory.`,
+          });
+        }
 
+        const product = db.products.find((p) => p.id === parsed.productId);
         if (product) {
           return NextResponse.json({
             matched: true,
             matchType: "retail_iq_batch",
             product,
-            batch: batch || null,
+            batch: null,
           });
         }
       }
@@ -91,15 +97,12 @@ export async function POST(request: NextRequest) {
       (b) => b.batchNumber.toLowerCase() === trimmed.toLowerCase()
     );
     if (batchByNumber) {
-      const product = db.products.find((p) => p.id === batchByNumber.productId);
-      if (product) {
-        return NextResponse.json({
-          matched: true,
-          matchType: "batch_number",
-          product,
-          batch: batchByNumber,
-        });
-      }
+      return NextResponse.json({
+        matched: false,
+        alreadyScanned: true,
+        matchType: "batch_number",
+        error: `Batch "${batchByNumber.batchNumber}" has already been scanned and added to inventory.`,
+      });
     }
 
     return NextResponse.json({
