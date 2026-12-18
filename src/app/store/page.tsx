@@ -90,6 +90,14 @@ export default function CustomerStorePortal() {
     return ["All", ...Array.from(new Set(data.items.map((i) => i.category)))];
   }, [data]);
 
+  const itemById = useMemo(() => {
+    const map = new Map<string, StoreItem>();
+    for (const item of data?.items || []) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [data]);
+
   const filteredItems = useMemo(() => {
     if (!data) return [];
     return data.items.filter((item) => {
@@ -150,11 +158,22 @@ export default function CustomerStorePortal() {
           customerPhone: customer.phone,
           customerEmail: customer.email,
           // Only ids and quantities are sent; prices/batches are decided by the server.
-          lines: cart.map((c) =>
-            c.key.startsWith("combo:")
-              ? { type: "combo", comboId: c.key.slice(6), quantity: c.qty }
-              : { type: "item", productId: c.key.slice(5), quantity: c.qty }
-          ),
+          lines: cart.map((c) => {
+            if (c.key.startsWith("combo:")) {
+              return { type: "combo", comboId: c.key.slice(6), quantity: c.qty };
+            }
+            if (c.key.startsWith("campaign:")) {
+              const rest = c.key.slice(9);
+              const sep = rest.indexOf(":");
+              return {
+                type: "campaign",
+                campaignId: rest.slice(0, sep),
+                productId: rest.slice(sep + 1),
+                quantity: c.qty,
+              };
+            }
+            return { type: "item", productId: c.key.slice(5), quantity: c.qty };
+          }),
         }),
       });
       const json = await res.json();
@@ -362,24 +381,52 @@ export default function CustomerStorePortal() {
                     </div>
                     <p className="text-xs text-ink-secondary">{camp.message}</p>
                     <div className="space-y-1.5 pt-1">
-                      {camp.products.map((cp) => (
-                        <div
-                          key={cp.productId}
-                          className="p-2 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between text-xs"
-                        >
-                          <span className="font-medium text-ink-primary">
-                            {cp.productName}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-ink-muted line-through">
-                              ₹{cp.originalPrice}
-                            </span>
-                            <span className="font-semibold text-accent-olive">
-                              ₹{cp.offerPrice} ({cp.discountPercent}% off)
-                            </span>
+                      {camp.products.map((cp) => {
+                        const storeItem = itemById.get(cp.productId);
+                        const inStock = Boolean(storeItem?.inStock && storeItem.availableQuantity > 0);
+                        return (
+                          <div
+                            key={cp.productId}
+                            className="p-2 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-ink-primary truncate">
+                                {cp.productName}
+                              </p>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <span className="text-ink-muted line-through">
+                                  ₹{cp.originalPrice}
+                                </span>
+                                <span className="font-semibold text-accent-olive">
+                                  ₹{cp.offerPrice} ({cp.discountPercent}% off)
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!inStock}
+                              onClick={() =>
+                                storeItem &&
+                                addToCart(
+                                  `campaign:${camp.id}:${cp.productId}`,
+                                  cp.productName,
+                                  cp.offerPrice,
+                                  storeItem.availableQuantity
+                                )
+                              }
+                              className="retail-btn-secondary py-1.5 px-3 text-xs shrink-0 disabled:opacity-50"
+                            >
+                              {inStock ? (
+                                <>
+                                  <Plus className="w-3.5 h-3.5" /> Add to Cart
+                                </>
+                              ) : (
+                                "Out of stock"
+                              )}
+                            </button>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ))}

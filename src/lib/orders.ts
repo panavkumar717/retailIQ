@@ -276,7 +276,8 @@ export function readDatabaseWithExpiry(now = new Date()): RetailDatabase {
 
 export type OrderLineInput =
   | { type: "item"; productId: string; quantity: number }
-  | { type: "combo"; comboId: string; quantity: number };
+  | { type: "combo"; comboId: string; quantity: number }
+  | { type: "campaign"; campaignId: string; productId: string; quantity: number };
 
 export interface CreateOrderInput {
   customerName: string;
@@ -291,6 +292,8 @@ interface Demand {
   comboId?: string;
   /** Multiplier applied to the batch price (used for combo pricing). */
   priceRatio?: number;
+  /** Fixed unit price override from an active campaign offer. */
+  campaignUnitPrice?: number;
 }
 
 export function createOrder(db: RetailDatabase, input: CreateOrderInput, now = new Date()) {
@@ -314,6 +317,20 @@ export function createOrder(db: RetailDatabase, input: CreateOrderInput, now = n
         throw new OrderError("PRODUCT_UNAVAILABLE", "One of the products is no longer available.", 409);
       }
       demands.push({ productId: product.id, quantity: line.quantity });
+    } else if (line.type === "campaign") {
+      const campaign = (db.campaigns || []).find(
+        (c) => c.id === line.campaignId && c.status !== "draft"
+      );
+      const campProduct = campaign?.products.find((cp) => cp.productId === line.productId);
+      const product = campProduct ? isPurchasable(db, line.productId) : null;
+      if (!campaign || !campProduct || !product) {
+        throw new OrderError("PRODUCT_UNAVAILABLE", "This festival offer is no longer available.", 409);
+      }
+      demands.push({
+        productId: product.id,
+        quantity: line.quantity,
+        campaignUnitPrice: campProduct.offerPrice,
+      });
     } else {
       const combo = (db.combos || []).find((c) => c.id === line.comboId && c.isActive);
       if (!combo) {
@@ -378,7 +395,11 @@ export function createOrder(db: RetailDatabase, input: CreateOrderInput, now = n
   for (const { demand, allocations } of planned) {
     const product = db.products.find((p) => p.id === demand.productId)!;
     const basePrice = allocations[0].batch.sellingPrice;
-    const unitPrice = round2(basePrice * (demand.priceRatio ?? 1));
+    const unitPrice = round2(
+      demand.campaignUnitPrice !== undefined
+        ? demand.campaignUnitPrice
+        : basePrice * (demand.priceRatio ?? 1)
+    );
     const item: CustomerOrderItem = {
       id: uid("oi"),
       orderId: id,

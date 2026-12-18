@@ -15,6 +15,12 @@ const lineSchema = z.discriminatedUnion("type", [
     comboId: z.string().min(1),
     quantity: z.number().int().min(1, "Quantity must be at least 1").max(50),
   }),
+  z.object({
+    type: z.literal("campaign"),
+    campaignId: z.string().min(1),
+    productId: z.string().min(1),
+    quantity: z.number().int().min(1, "Quantity must be at least 1").max(500),
+  }),
 ]);
 
 const createOrderSchema = z.object({
