@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -18,6 +18,8 @@ import {
   X,
   Store,
   ExternalLink,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -41,8 +43,32 @@ const MOBILE_BOTTOM_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   // Avoid queuing simultaneous route compilations on hover/viewport in dev mode.
   const navPrefetch = process.env.NODE_ENV === "production" ? undefined : false;
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("retailiq-sidebar-open");
+      if (saved === "false") {
+        setSidebarOpen(false);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("retailiq-sidebar-open", String(next));
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  };
 
   // Separate customer-facing, landing, and auth pages without shopkeeper admin chrome
   if (
@@ -62,19 +88,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-bg-main text-ink-primary flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-border-warm">
-        <div className="h-16 px-5 flex items-center gap-3 border-b border-border-warm">
-          <div className="w-9 h-9 rounded-lg bg-accent-sage-soft border border-accent-sage/40 flex items-center justify-center text-accent-olive">
-            <Store className="w-5 h-5" />
+      <aside
+        aria-hidden={!sidebarOpen}
+        className={`hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-30 bg-white border-r border-border-warm transition-transform duration-200 ease-in-out ${
+          sidebarOpen ? "lg:translate-x-0" : "lg:-translate-x-full"
+        }`}
+      >
+        <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-border-warm">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-accent-sage-soft border border-accent-sage/40 flex items-center justify-center text-accent-olive shrink-0">
+              <Store className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-base font-semibold tracking-tight text-ink-primary leading-tight truncate">
+                Retail IQ
+              </p>
+              <p className="text-[11px] text-ink-secondary truncate">
+                Store Inventory Manager
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-base font-semibold tracking-tight text-ink-primary leading-tight">
-              Retail IQ
-            </p>
-            <p className="text-[11px] text-ink-secondary">
-              Store Inventory Manager
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="Close sidebar"
+            title="Close sidebar"
+            className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary hover:text-ink-primary transition-colors shrink-0"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -210,11 +252,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 lg:pl-64 pb-20 lg:pb-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          {children}
-        </div>
-      </main>
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ease-in-out ${
+          sidebarOpen ? "lg:pl-64" : "lg:pl-0"
+        }`}
+      >
+        {/* Desktop Top Bar when Sidebar is Collapsed */}
+        {!sidebarOpen && (
+          <header className="hidden lg:flex sticky top-0 z-20 h-14 bg-white border-b border-border-warm px-6 items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Open sidebar"
+              title="Open sidebar"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-warm bg-bg-main px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:bg-bg-secondary transition-colors"
+            >
+              <PanelLeftOpen className="w-4 h-4 text-accent-olive" />
+              <span>Menu</span>
+            </button>
+            <div className="h-5 w-px bg-border-warm" />
+            <div className="flex items-center gap-2 text-sm">
+              <Store className="w-4 h-4 text-accent-olive" />
+              <span className="font-semibold text-ink-primary">Retail IQ</span>
+              <span className="text-ink-muted">/</span>
+              <span className="text-ink-secondary">{currentItem.label}</span>
+            </div>
+          </header>
+        )}
+
+        <main className="flex-1 pb-20 lg:pb-10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {children}
+          </div>
+        </main>
+      </div>
 
       {/* Mobile Bottom Navigation */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-border-warm grid grid-cols-4 h-16">
