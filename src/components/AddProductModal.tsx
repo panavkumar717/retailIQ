@@ -216,7 +216,7 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
               <input
                 required
                 type="number"
-                min={0}
+                min={1}
                 value={form.quantity}
                 onChange={(e) =>
                   setForm({ ...form, quantity: Number(e.target.value) })

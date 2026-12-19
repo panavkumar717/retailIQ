@@ -25,12 +25,14 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { Sale } from "@/types/retail";
+import { Sale, WriteOffRecord } from "@/types/retail";
 
 interface ReportsData {
   shop: { name: string };
   summary: {
     totalProducts: number;
+    physicalStock?: number;
+    reservedStock?: number;
     availableStock: number;
     todaysSales: number;
     expiringSoonCount: number;
@@ -43,6 +45,9 @@ interface ReportsData {
     totalRevenue: number;
     costOfGoodsSold: number;
     grossProfit: number;
+    netProfit?: number;
+    belowCostLoss?: number;
+    writeOffLoss?: number;
     totalDiscounts: number;
     expiredStockValue: number;
     potentialExpiryLoss: number;
@@ -60,8 +65,8 @@ interface ReportsData {
       revenue: number;
       profit: number;
     }>;
-    dailySales: Array<{ date: string; revenue: number; profit: number; loss: number }>;
-    monthlySales: Array<{ month: string; revenue: number; profit: number; loss: number }>;
+    dailySales: Array<{ date: string; revenue: number; profit: number; loss: number; expiryLoss?: number; belowCostLoss?: number }>;
+    monthlySales: Array<{ month: string; revenue: number; profit: number; loss: number; expiryLoss?: number; belowCostLoss?: number }>;
     categorySales: Array<{
       category: string;
       revenue: number;
@@ -88,6 +93,7 @@ interface ReportsData {
     lowStockThreshold: number;
   }>;
   sales: Sale[];
+  writeOffs?: WriteOffRecord[];
 }
 
 function fmt(n: number) {
@@ -173,27 +179,46 @@ export default function ReportsPage() {
         fastSellingProfit: 0,
         maxProfitSum: 0,
         combinedUniqueProfit: 0,
+        revenue: 0,
+        cogs: 0,
+        grossProfit: 0,
+        discounts: 0,
+        belowCostLoss: 0,
+        expiryLoss: 0,
+        netProfit: 0,
       };
     }
 
-    const filteredSales = data.sales.filter((sale) => {
+    const matchesPeriod = (isoOrDate: string) => {
       if (periodMode === "month" && selectedMonth) {
-        return sale.saleDate.slice(0, 7) === selectedMonth;
+        return isoOrDate.slice(0, 7) === selectedMonth;
       }
       if (periodMode === "day" && selectedDay) {
-        return sale.saleDate.slice(0, 10) === selectedDay;
+        return isoOrDate.slice(0, 10) === selectedDay;
       }
       return true;
-    });
+    };
+
+    const filteredSales = data.sales.filter((sale) => matchesPeriod(sale.saleDate));
 
     const map = new Map<
       string,
       { productId: string; name: string; unitsSold: number; revenue: number; profit: number }
     >();
 
+    let revenue = 0;
+    let cogs = 0;
+    let discounts = 0;
+    let belowCostLoss = 0;
+
     for (const sale of filteredSales) {
+      revenue += sale.totalAmount;
+      discounts += sale.totalDiscount;
       for (const item of sale.items) {
-        const profit = item.lineTotal - item.purchasePrice * item.quantity;
+        const itemCost = item.purchasePrice * item.quantity;
+        const profit = item.lineTotal - itemCost;
+        cogs += itemCost;
+        if (profit < 0) belowCostLoss += Math.abs(profit);
         const entry = map.get(item.productId) || {
           productId: item.productId,
           name: item.productName,
@@ -207,6 +232,27 @@ export default function ReportsPage() {
         map.set(item.productId, entry);
       }
     }
+
+    let expiryLoss = 0;
+    if (periodMode === "all") {
+      expiryLoss = data.analytics.expiredStockValue;
+    } else {
+      for (const a of data.expiryAlerts || []) {
+        if (a.daysRemaining < 0 && a.expiryDate && matchesPeriod(a.expiryDate)) {
+          expiryLoss += a.valueAtRisk;
+        }
+      }
+      for (const wo of data.writeOffs || []) {
+        const dateKey = wo.expiryDate || wo.writtenOffAt;
+        if (matchesPeriod(dateKey)) {
+          expiryLoss += wo.totalLoss;
+        }
+      }
+    }
+
+    const grossProfit = Number((revenue - cogs).toFixed(2));
+    const roundedExpiryLoss = Number(expiryLoss.toFixed(2));
+    const netProfit = Number((grossProfit - roundedExpiryLoss).toFixed(2));
 
     const all = Array.from(map.values());
     const fastSellingTop3 = [...all]
@@ -240,6 +286,13 @@ export default function ReportsPage() {
       fastSellingProfit,
       maxProfitSum,
       combinedUniqueProfit,
+      revenue: Number(revenue.toFixed(2)),
+      cogs: Number(cogs.toFixed(2)),
+      grossProfit,
+      discounts: Number(discounts.toFixed(2)),
+      belowCostLoss: Number(belowCostLoss.toFixed(2)),
+      expiryLoss: roundedExpiryLoss,
+      netProfit,
     };
   }, [data, periodMode, selectedMonth, selectedDay]);
 
@@ -271,28 +324,37 @@ export default function ReportsPage() {
       .filter((a) => a.daysRemaining >= 0 && a.daysRemaining <= 15)
       .map((a) => a.productName)
   ).size;
+  const activeRevenue = periodMode === "all" ? analytics.totalRevenue : periodAnalytics.revenue;
+  const activeCogs = periodMode === "all" ? analytics.costOfGoodsSold : periodAnalytics.cogs;
+  const activeGrossProfit = periodMode === "all" ? analytics.grossProfit : periodAnalytics.grossProfit;
+  const activeDiscounts = periodMode === "all" ? analytics.totalDiscounts : periodAnalytics.discounts;
+  const activeBelowCostLoss = periodMode === "all" ? (analytics.belowCostLoss ?? 0) : periodAnalytics.belowCostLoss;
+  const activeExpiredLoss = periodMode === "all" ? analytics.expiredStockValue : periodAnalytics.expiryLoss;
   const profitMargin =
-    analytics.totalRevenue > 0
-      ? Number(((analytics.grossProfit / analytics.totalRevenue) * 100).toFixed(1))
+    activeRevenue > 0
+      ? Number(((activeGrossProfit / activeRevenue) * 100).toFixed(1))
       : 0;
   const netProfitAfterExpiredLoss = Number(
-    (analytics.grossProfit - analytics.expiredStockValue).toFixed(2)
+    (activeGrossProfit - activeExpiredLoss).toFixed(2)
   );
 
   const exportCsv = () => {
     const rows = [
       ["Metric", "Value"],
       ["Shop Name", data.shop.name],
+      ["Period", periodMode === "month" ? selectedMonth : periodMode === "day" ? selectedDay : "All Time"],
       ["Total Products", String(summary.totalProducts)],
       ["Available Stock (Units)", String(summary.availableStock)],
+      ["Reserved Stock (Units)", String(summary.reservedStock ?? 0)],
       ["Total Stock Value (INR)", String(summary.totalStockValue)],
-      ["Total Revenue (INR)", String(analytics.totalRevenue)],
-      ["Cost of Goods Sold (INR)", String(analytics.costOfGoodsSold)],
-      ["Gross Profit (INR)", String(analytics.grossProfit)],
+      ["Total Revenue (INR)", String(activeRevenue)],
+      ["Cost of Goods Sold (INR)", String(activeCogs)],
+      ["Gross Profit (INR)", String(activeGrossProfit)],
       ["Gross Profit Margin (%)", `${profitMargin}%`],
-      ["Total Discounts Given (INR)", String(analytics.totalDiscounts)],
+      ["Total Discounts Given (INR)", String(activeDiscounts)],
+      ["Below-Cost Selling Loss (INR)", String(activeBelowCostLoss)],
       ["Expired Batches Count", String(summary.expiredCount)],
-      ["Expired Stock Loss (INR)", String(analytics.expiredStockValue)],
+      ["Expired & Write-Off Loss (INR)", String(activeExpiredLoss)],
       ["Net Profit After Expired Loss (INR)", String(netProfitAfterExpiredLoss)],
       ["Potential Expiry Loss (INR)", String(analytics.potentialExpiryLoss)],
       ["Low Stock Products", String(summary.lowStockCount)],
@@ -319,17 +381,17 @@ export default function ReportsPage() {
     },
     {
       label: "Total Profit",
-      value: fmt(analytics.grossProfit),
-      sub: `Revenue ${fmt(analytics.totalRevenue)} · ${profitMargin}% margin`,
+      value: fmt(activeGrossProfit),
+      sub: `Revenue ${fmt(activeRevenue)} · ${profitMargin}% margin`,
       icon: TrendingUp,
-      tone: analytics.grossProfit >= 0 ? "success" : "danger",
+      tone: activeGrossProfit >= 0 ? "success" : "danger",
     },
     {
-      label: "Expired Stock Loss",
-      value: fmt(analytics.expiredStockValue),
-      sub: `${summary.expiredCount} expired batch${summary.expiredCount === 1 ? "" : "es"}`,
+      label: "Expired & Write-Off Loss",
+      value: fmt(activeExpiredLoss),
+      sub: `Net P&L ${fmt(netProfitAfterExpiredLoss)}${activeBelowCostLoss > 0 ? ` · Below-cost ${fmt(activeBelowCostLoss)}` : ""}`,
       icon: AlertTriangle,
-      tone: summary.expiredCount > 0 ? "danger" : "default",
+      tone: activeExpiredLoss > 0 ? "danger" : "default",
     },
     {
       label: "Products Near Expiry",

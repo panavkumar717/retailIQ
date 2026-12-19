@@ -256,6 +256,21 @@ export interface OrderReservation {
   releaseReason?: "EXPIRED" | "CANCELLED" | "FULFILLED";
 }
 
+export interface WriteOffRecord {
+  id: string;
+  productId: string;
+  productName: string;
+  category: string;
+  batchId: string;
+  batchNumber: string;
+  quantity: number;
+  purchasePrice: number;
+  totalLoss: number;
+  expiryDate?: string;
+  reason: string;
+  writtenOffAt: string;
+}
+
 export interface RetailDatabase {
   shop: ShopProfile;
   products: Product[];
@@ -268,4 +283,5 @@ export interface RetailDatabase {
   orders?: CustomerOrder[];
   orderItems?: CustomerOrderItem[];
   reservations?: OrderReservation[];
+  writeOffs?: WriteOffRecord[];
 }

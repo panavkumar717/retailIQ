@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { daysUntilExpiry, enrichProducts, getReservedByBatch } from "@/lib/retail-logic";
+import { daysUntilExpiry, enrichProducts, getReservedByBatch, isCampaignActiveToday } from "@/lib/retail-logic";
 import { readDatabaseWithExpiry } from "@/lib/orders";
 
 export async function GET() {
@@ -76,7 +76,7 @@ export async function GET() {
         timezone: db.shop.timezone || "Asia/Kolkata",
       },
       combos,
-      campaigns: db.campaigns.filter((c) => c.status !== "draft"),
+      campaigns: db.campaigns.filter((c) => isCampaignActiveToday(c, db.shop.timezone || "Asia/Kolkata")),
       discountedItems,
       items: catalogItems,
     });

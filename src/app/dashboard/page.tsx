@@ -50,6 +50,8 @@ interface DashboardData {
   summary: {
     totalProducts: number;
     availableStock: number;
+    physicalStock?: number;
+    reservedStock?: number;
     todaysSales: number;
     expiringSoonCount: number;
     expiredCount: number;
@@ -312,7 +314,7 @@ export default function DashboardPage() {
     },
     {
       label: "Available Stock",
-      value: `${summary.availableStock} units`,
+      value: `${summary.availableStock} units${summary.reservedStock ? ` (${summary.reservedStock} res.)` : ""}`,
       icon: Boxes,
       tone: "default",
     },

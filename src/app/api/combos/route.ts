@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readDatabase, writeDatabase } from "@/lib/store";
+import { daysUntilExpiry } from "@/lib/retail-logic";
 import { ComboOffer, ComboOfferItem } from "@/types/retail";
 
 export async function GET() {
@@ -10,11 +11,12 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { name, items, comboPrice, note } = body as {
+    const { name, items, comboPrice, note, confirmBelowCost } = body as {
       name: string;
       items: Array<{ productId: string; quantity: number }>;
       comboPrice: number;
       note?: string;
+      confirmBelowCost?: boolean;
     };
 
     if (!name || !name.trim()) {
@@ -39,15 +41,23 @@ export async function POST(request: NextRequest) {
     const db = readDatabase();
     const resolvedItems: ComboOfferItem[] = [];
     let regularTotal = 0;
+    let costTotal = 0;
 
     for (const line of items) {
       const prod = db.products.find((p) => p.id === line.productId && !p.isArchived);
       if (!prod) continue;
       const qty = Math.max(1, Math.floor(Number(line.quantity) || 1));
-      const batch = db.batches.find((b) => b.productId === prod.id && b.quantity > 0) ||
+      const candidateBatches = db.batches
+        .filter((b) => b.productId === prod.id && b.quantity > 0 && daysUntilExpiry(b.expiryDate) >= 0)
+        .sort((a, b) => daysUntilExpiry(a.expiryDate) - daysUntilExpiry(b.expiryDate));
+      const batch =
+        candidateBatches[0] ||
+        db.batches.find((b) => b.productId === prod.id && b.quantity > 0) ||
         db.batches.find((b) => b.productId === prod.id);
       const unitPrice = batch ? batch.sellingPrice : 0;
+      const purchasePrice = batch ? batch.purchasePrice : 0;
       regularTotal += unitPrice * qty;
+      costTotal += purchasePrice * qty;
       resolvedItems.push({
         productId: prod.id,
         productName: prod.name,
@@ -64,11 +74,23 @@ export async function POST(request: NextRequest) {
     }
 
     regularTotal = Number(regularTotal.toFixed(2));
+    costTotal = Number(costTotal.toFixed(2));
     const finalComboPrice = Number(comboPrice.toFixed(2));
     if (regularTotal > 0 && finalComboPrice > regularTotal) {
       return NextResponse.json(
         { error: "Combo offer price cannot exceed the regular total." },
         { status: 400 }
+      );
+    }
+    if (costTotal > 0 && finalComboPrice < costTotal && !confirmBelowCost) {
+      return NextResponse.json(
+        {
+          requiresConfirmation: true,
+          warning: `Warning: Combo price (₹${finalComboPrice}) is below combined purchase cost (₹${costTotal}). Confirm to save anyway.`,
+          costTotal,
+          finalComboPrice,
+        },
+        { status: 200 }
       );
     }
     const savings = Number(Math.max(0, regularTotal - finalComboPrice).toFixed(2));

@@ -111,20 +111,24 @@ export default function SmartSuggestionsPage() {
     }
   };
 
-  const { regularTotal, mrpTotal } = useMemo(() => {
+  const { regularTotal, mrpTotal, costTotal } = useMemo(() => {
     let reg = 0;
     let mrp = 0;
+    let cost = 0;
     for (const line of comboItems) {
       const prod = products.find((p) => p.id === line.productId);
       const qty = Number(line.quantity) || 1;
       const sell = prod?.batches[0]?.sellingPrice ?? 0;
       const itemMrp = prod?.batches[0]?.mrp || sell;
+      const itemCost = prod?.batches[0]?.purchasePrice ?? 0;
       reg += sell * qty;
       mrp += itemMrp * qty;
+      cost += itemCost * qty;
     }
     return {
       regularTotal: Number(reg.toFixed(2)),
       mrpTotal: Number(mrp.toFixed(2)),
+      costTotal: Number(cost.toFixed(2)),
     };
   }, [comboItems, products]);
 
@@ -171,7 +175,29 @@ export default function SmartSuggestionsPage() {
         return;
       }
 
-      setNotice(`Combo offer "${json.combo.name}" created!`);
+      if (json.requiresConfirmation) {
+        const proceed = window.confirm(json.warning);
+        if (!proceed) return;
+        const confirmRes = await fetch("/api/combos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: comboName,
+            items: validItems,
+            comboPrice: Number(comboPrice),
+            note: comboNote,
+            confirmBelowCost: true,
+          }),
+        });
+        const confirmJson = await confirmRes.json();
+        if (!confirmRes.ok) {
+          setErrorMsg(confirmJson.error || "Failed to save combo offer.");
+          return;
+        }
+        setNotice(`Combo offer "${confirmJson.combo.name}" created (below cost confirmed).`);
+      } else {
+        setNotice(`Combo offer "${json.combo.name}" created!`);
+      }
       setComboName("");
       setComboItems([
         { productId: "", quantity: 1 },
@@ -382,6 +408,9 @@ export default function SmartSuggestionsPage() {
                 </p>
                 <p className="text-[11px] text-ink-secondary mt-0.5">
                   Regular Total: <span className="font-semibold text-ink-primary">₹{regularTotal}</span>
+                </p>
+                <p className="text-[11px] text-ink-secondary mt-0.5">
+                  Cost Total: <span className={`font-semibold ${comboPrice !== "" && parsedComboPrice < costTotal ? "text-status-danger" : "text-ink-primary"}`}>₹{costTotal}</span>
                 </p>
                 <p className="text-xs font-semibold text-status-success mt-0.5">
                   Customer Saves: ₹{previewSavings}

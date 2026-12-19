@@ -118,21 +118,41 @@ export async function DELETE(
     }
 
     const product = db.products.find((p) => p.id === batch.productId);
-    db.batches = db.batches.filter((b) => b.id !== id);
+    const nowIso = new Date().toISOString();
 
-    if (batch.quantity > 0 && product) {
-      db.movements.unshift({
-        id: `mov_${Date.now()}`,
-        productId: product.id,
-        productName: product.name,
+    if (batch.quantity > 0) {
+      if (!Array.isArray(db.writeOffs)) db.writeOffs = [];
+      db.writeOffs.unshift({
+        id: `wo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        productId: batch.productId,
+        productName: product?.name || "Unknown Product",
+        category: product?.category || "Other",
         batchId: batch.id,
         batchNumber: batch.batchNumber,
-        movementType: "ADJUSTMENT",
-        quantityChange: -batch.quantity,
+        quantity: batch.quantity,
+        purchasePrice: batch.purchasePrice,
+        totalLoss: Number((batch.purchasePrice * batch.quantity).toFixed(2)),
+        expiryDate: batch.expiryDate || undefined,
         reason: `Deleted expired batch (${batch.batchNumber})`,
-        createdAt: new Date().toISOString(),
+        writtenOffAt: nowIso,
       });
+
+      if (product) {
+        db.movements.unshift({
+          id: `mov_${Date.now()}`,
+          productId: product.id,
+          productName: product.name,
+          batchId: batch.id,
+          batchNumber: batch.batchNumber,
+          movementType: "ADJUSTMENT",
+          quantityChange: -batch.quantity,
+          reason: `Deleted expired batch (${batch.batchNumber})`,
+          createdAt: nowIso,
+        });
+      }
     }
+
+    db.batches = db.batches.filter((b) => b.id !== id);
 
     writeDatabase(db);
     return NextResponse.json({ deleted: true, batchId: id });

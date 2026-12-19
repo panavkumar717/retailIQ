@@ -56,6 +56,7 @@ export async function GET() {
       recentMovements: db.movements.slice(0, 8),
       recentSales: db.sales.slice(0, 5),
       sales: db.sales,
+      writeOffs: db.writeOffs || [],
       lowStockProducts: enriched.filter(
         (p) => p.status === "low_stock" || p.status === "out_of_stock"
       ),
