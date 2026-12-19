@@ -218,10 +218,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-bg-sidebar/55 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-transparent"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] bg-bg-sidebar text-ink-inverse h-full border-r border-border-sidebar flex flex-col z-10 shadow-elevated">
+          <div className="relative w-72 max-w-[85vw] bg-bg-sidebar text-ink-inverse h-full border-r border-border-sidebar flex flex-col z-10 shadow-elevated animate-slide-in-left">
             <div className="h-14 px-4 flex items-center justify-between border-b border-border-sidebar">
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-md bg-accent-amber flex items-center justify-center text-white">
@@ -324,7 +324,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <main className="flex-1 pb-20 lg:pb-10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-7 animate-fade-in-up">
+          <div
+            key={pathname}
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-7 animate-fade-in-up"
+          >
             {children}
           </div>
         </main>

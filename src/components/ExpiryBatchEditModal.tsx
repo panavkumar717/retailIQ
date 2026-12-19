@@ -203,11 +203,11 @@ export function ExpiryBatchEditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-ink-primary/35 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-border-warm rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-xl"
+        className="bg-bg-card border border-border-strong rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

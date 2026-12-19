@@ -4,17 +4,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Package,
-  Boxes,
-  IndianRupee,
   TrendingUp,
   TrendingDown,
   AlertTriangle,
   ShieldAlert,
-  Percent,
   Download,
   BarChart3,
-  Wallet,
   Calendar,
+  ArrowUpRight,
+  Flame,
+  Award,
+  Layers,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -110,24 +110,27 @@ function GraphTooltip({
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
   return (
-    <div className="rounded-lg border border-border-warm bg-white px-3.5 py-2.5 text-xs shadow-sm space-y-1">
+    <div className="rounded-lg border border-border-warm bg-white px-3.5 py-2.5 text-xs shadow-elevated space-y-1">
       <p className="font-semibold text-ink-primary">{label}</p>
-      <p className="text-ink-secondary">
+      <p className="text-ink-secondary tabular-nums">
         Revenue: <span className="font-semibold text-ink-primary">{fmt(point.revenue)}</span>
       </p>
-      <p className="text-status-success">
+      <p className="text-status-success tabular-nums">
         Profit: <span className="font-semibold">{fmt(point.profit)}</span>
       </p>
-      <p className="text-status-danger">
+      <p className="text-status-danger tabular-nums">
         Loss: <span className="font-semibold">{fmt(point.loss || 0)}</span>
       </p>
     </div>
   );
 }
 
+type ReportTab = "overview" | "velocity" | "risk";
+
 export default function ReportsPage() {
   const [data, setData] = useState<ReportsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reportTab, setReportTab] = useState<ReportTab>("overview");
   const [salesView, setSalesView] = useState<"daily" | "monthly">("daily");
   const [periodMode, setPeriodMode] = useState<"all" | "month" | "day">("all");
   const [selectedMonth, setSelectedMonth] = useState<string>("");
@@ -248,9 +251,13 @@ export default function ReportsPage() {
       <div className="space-y-5">
         <div className="h-8 w-56 bg-bg-secondary rounded-lg animate-pulse" />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {Array.from({ length: 8 }).map((_, i) => (
+          {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="retail-card h-24 animate-pulse bg-white" />
           ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="retail-card h-72 animate-pulse bg-white" />
+          <div className="retail-card h-72 animate-pulse bg-white" />
         </div>
       </div>
     );
@@ -311,18 +318,18 @@ export default function ReportsPage() {
 
   const kpis = [
     {
-      label: "Total Products",
-      value: String(summary.totalProducts),
-      sub: `${summary.availableStock} units available`,
-      icon: Package,
-      tone: "default",
-    },
-    {
-      label: "Total Profit",
+      label: "Gross Profit",
       value: fmt(analytics.grossProfit),
       sub: `Revenue ${fmt(analytics.totalRevenue)} · ${profitMargin}% margin`,
       icon: TrendingUp,
       tone: analytics.grossProfit >= 0 ? "success" : "danger",
+    },
+    {
+      label: "Stock Valuation",
+      value: fmt(summary.totalStockValue),
+      sub: `${summary.totalProducts} products · ${summary.availableStock} units`,
+      icon: Package,
+      tone: "default",
     },
     {
       label: "Expired Stock Loss",
@@ -332,8 +339,8 @@ export default function ReportsPage() {
       tone: summary.expiredCount > 0 ? "danger" : "default",
     },
     {
-      label: "Products Near Expiry",
-      value: String(nearExpiryProductsCount),
+      label: "Near Expiry Risk",
+      value: `${nearExpiryProductsCount} items`,
       sub: `${summary.expiringSoonCount} batches · ${fmt(analytics.potentialExpiryLoss)} at risk`,
       icon: ShieldAlert,
       tone: nearExpiryProductsCount > 0 ? "warning" : "default",
@@ -350,31 +357,67 @@ export default function ReportsPage() {
       ? selectedDay
       : "All Time";
 
+  const maxFastUnits = Math.max(
+    1,
+    ...periodAnalytics.fastSellingTop3.map((i) => i.unitsSold)
+  );
+  const maxProfitVal = Math.max(
+    1,
+    ...periodAnalytics.maxProfitProducts.map((i) => i.profit)
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-5">
+      {/* Header + Segmented View Switcher + CSV Export */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary flex items-center gap-2 tracking-tight">
             <BarChart3 className="w-5 h-5 text-accent-olive" />
-            <span>Reports & Analytics</span>
+            <span>Reports &amp; Analytics</span>
           </h1>
-          <p className="text-sm text-ink-secondary">
-            Complete overview of store products, profit, expiry losses, and top-performing items.
+          <p className="text-sm text-ink-secondary mt-0.5">
+            Financial performance, product velocity, and inventory risk at a glance.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          className="retail-btn-secondary self-start"
-        >
-          <Download className="w-4 h-4" />
-          <span>Export CSV Report</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex p-1 rounded-xl bg-bg-secondary border border-border-warm">
+            {(
+              [
+                { id: "overview", label: "Overview", icon: BarChart3 },
+                { id: "velocity", label: "Product Velocity", icon: Flame },
+                { id: "risk", label: "Risk & Losses", icon: ShieldAlert },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setReportTab(id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                  reportTab === id
+                    ? "bg-white text-ink-primary shadow-card"
+                    : "text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 text-accent-olive" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="retail-btn-secondary py-2 px-3.5 text-xs"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+        </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {kpis.map((kpi) => {
           const Icon = kpi.icon;
           const badgeClass =
@@ -387,347 +430,511 @@ export default function ReportsPage() {
               : "text-accent-olive bg-accent-sage-soft";
 
           return (
-            <div key={kpi.label} className="retail-card p-4">
+            <div key={kpi.label} className="retail-card px-4 py-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-ink-secondary">
+                <span className="text-[11px] font-medium text-ink-secondary uppercase tracking-wide">
                   {kpi.label}
                 </span>
                 <div
-                  className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${badgeClass}`}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${badgeClass}`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-4 h-4" />
                 </div>
               </div>
-              <p className="text-lg sm:text-xl font-semibold text-ink-primary mt-2">
+              <p className="text-lg sm:text-xl font-semibold text-ink-primary tabular-nums leading-tight">
                 {kpi.value}
               </p>
-              <p className="text-[11px] text-ink-secondary mt-0.5">{kpi.sub}</p>
+              <p className="text-[11px] text-ink-secondary truncate">{kpi.sub}</p>
             </div>
           );
         })}
       </div>
 
-      {/* Period Filter + Fast Selling (Max 3), Max Profit Products, Combined Total Profit */}
-      <div className="retail-card p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-accent-olive" />
-              <span>Product Profit Breakdown ({periodLabel})</span>
-            </h2>
-            <p className="text-xs text-ink-secondary">
-              Filter by a specific day or month to see top 3 fast-selling products and maximum-profit products.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={periodMode}
-              onChange={(e) =>
-                setPeriodMode(e.target.value as "all" | "month" | "day")
-              }
-              className="retail-input w-32 py-2 text-xs"
-            >
-              <option value="all">All Time</option>
-              <option value="month">By Month</option>
-              <option value="day">By Day</option>
-            </select>
-
-            {periodMode === "month" && (
-              <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="retail-input w-36 py-2 text-xs"
-              >
-                {availableMonths.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {periodMode === "day" && (
-              <select
-                value={selectedDay}
-                onChange={(e) => setSelectedDay(e.target.value)}
-                className="retail-input w-36 py-2 text-xs"
-              >
-                {availableDays.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Fast Selling (Max 3) */}
-          <div className="p-4 rounded-xl bg-bg-main border border-border-warm space-y-2.5">
-            <h3 className="text-sm font-semibold text-ink-primary">
-              Fast-Selling Products (Top 3)
-            </h3>
-            {periodAnalytics.fastSellingTop3.length === 0 ? (
-              <p className="text-xs text-ink-secondary">No sales in this period.</p>
-            ) : (
-              periodAnalytics.fastSellingTop3.map((item, idx) => (
-                <div
-                  key={item.productId}
-                  className="p-3 rounded-lg bg-white border border-border-warm flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-ink-primary truncate">
-                      {idx + 1}. {item.name}
-                    </p>
-                    <p className="text-ink-secondary mt-0.5">
-                      {item.unitsSold} units sold · Revenue {fmt(item.revenue)}
-                    </p>
+      {/* TAB 1: OVERVIEW & CHARTS */}
+      {reportTab === "overview" && (
+        <div className="space-y-5 animate-fade-in-up">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="retail-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-ink-primary">
+                    Revenue, Profit &amp; Loss Trend
+                  </h2>
+                  <div className="flex items-center gap-3 mt-1 text-[11px] text-ink-secondary">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-accent-olive" />
+                      Revenue
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-accent-amber" />
+                      Profit
+                    </span>
                   </div>
-                  <span className="shrink-0 font-semibold text-status-success">
-                    Profit {fmt(item.profit)}
+                </div>
+
+                <div className="inline-flex rounded-lg border border-border-warm bg-bg-secondary p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSalesView("daily")}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                      salesView === "daily"
+                        ? "bg-white text-ink-primary shadow-sm"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    Daily
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSalesView("monthly")}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                      salesView === "monthly"
+                        ? "bg-white text-ink-primary shadow-sm"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-64">
+                {chartData.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-xs text-ink-secondary">
+                    No sales recorded yet.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
+                      <XAxis
+                        dataKey={salesView === "daily" ? "date" : "month"}
+                        tick={{ fontSize: 11, fill: "#525B56" }}
+                        axisLine={{ stroke: "#E2DDD2" }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: "#525B56" }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        content={<GraphTooltip />}
+                        cursor={{ fill: "rgba(30, 86, 71, 0.05)" }}
+                      />
+                      <Bar
+                        dataKey="revenue"
+                        name="Revenue (₹)"
+                        fill="#1E5647"
+                        radius={[5, 5, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="profit"
+                        name="Profit (₹)"
+                        fill="#C86D2D"
+                        radius={[5, 5, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            <div className="retail-card p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-ink-primary">
+                  Category-wise Sales &amp; Profit
+                </h2>
+                <div className="flex items-center gap-3 mt-1 text-[11px] text-ink-secondary">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-accent-olive" />
+                    Revenue
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-accent-sage" />
+                    Profit
                   </span>
                 </div>
-              ))
-            )}
-          </div>
+              </div>
 
-          {/* Maximum Profit Giving Products */}
-          <div className="p-4 rounded-xl bg-bg-main border border-border-warm space-y-2.5">
-            <h3 className="text-sm font-semibold text-ink-primary">
-              Maximum Profit Giving Products
-            </h3>
-            {periodAnalytics.maxProfitProducts.length === 0 ? (
-              <p className="text-xs text-ink-secondary">No profitable sales in this period.</p>
-            ) : (
-              periodAnalytics.maxProfitProducts.map((item, idx) => (
-                <div
-                  key={item.productId}
-                  className="p-3 rounded-lg bg-white border border-border-warm flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-ink-primary truncate">
-                      {idx + 1}. {item.name}
-                    </p>
-                    <p className="text-ink-secondary mt-0.5">
-                      {item.unitsSold} units sold · Revenue {fmt(item.revenue)}
-                    </p>
+              <div className="h-64">
+                {analytics.categorySales.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-xs text-ink-secondary">
+                    No category sales data yet.
                   </div>
-                  <span className="shrink-0 font-semibold text-accent-olive">
-                    Profit {fmt(item.profit)}
-                  </span>
-                </div>
-              ))
-            )}
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={analytics.categorySales}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
+                      <XAxis
+                        dataKey="category"
+                        tick={{ fontSize: 11, fill: "#525B56" }}
+                        axisLine={{ stroke: "#E2DDD2" }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: "#525B56" }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        content={<GraphTooltip />}
+                        cursor={{ fill: "rgba(30, 86, 71, 0.05)" }}
+                      />
+                      <Bar
+                        dataKey="revenue"
+                        name="Revenue (₹)"
+                        fill="#1E5647"
+                        radius={[5, 5, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="profit"
+                        name="Profit (₹)"
+                        fill="#4E8B78"
+                        radius={[5, 5, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Charts (Hover shows Revenue, Profit, and Loss) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="retail-card p-5">
-          <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="retail-card p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
             <div>
-              <h2 className="text-base font-semibold text-ink-primary">
-                Revenue, Profit & Loss Trend
-              </h2>
-              <p className="text-xs text-ink-secondary">
-                Hover over any bar to inspect Revenue, Profit, and Loss
+              <p className="text-ink-secondary">Total Revenue</p>
+              <p className="text-base font-semibold text-ink-primary tabular-nums mt-0.5">
+                {fmt(analytics.totalRevenue)}
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-border-warm bg-bg-secondary p-0.5">
-              <button
-                type="button"
-                onClick={() => setSalesView("daily")}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                  salesView === "daily"
-                    ? "bg-white text-ink-primary shadow-sm"
-                    : "text-ink-secondary hover:text-ink-primary"
+            <div>
+              <p className="text-ink-secondary">Cost of Goods Sold</p>
+              <p className="text-base font-semibold text-ink-primary tabular-nums mt-0.5">
+                {fmt(analytics.costOfGoodsSold)}
+              </p>
+            </div>
+            <div>
+              <p className="text-ink-secondary">Discounts Given</p>
+              <p className="text-base font-semibold text-accent-amber tabular-nums mt-0.5">
+                {fmt(analytics.totalDiscounts)}
+              </p>
+            </div>
+            <div>
+              <p className="text-ink-secondary">Net Profit (After Expiry Loss)</p>
+              <p
+                className={`text-base font-semibold tabular-nums mt-0.5 ${
+                  netProfitAfterExpiredLoss >= 0
+                    ? "text-status-success"
+                    : "text-status-danger"
                 }`}
               >
-                Daily
-              </button>
-              <button
-                type="button"
-                onClick={() => setSalesView("monthly")}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                  salesView === "monthly"
-                    ? "bg-white text-ink-primary shadow-sm"
-                    : "text-ink-secondary hover:text-ink-primary"
-                }`}
-              >
-                Monthly
-              </button>
+                {fmt(netProfitAfterExpiredLoss)}
+              </p>
             </div>
           </div>
-
-          <div className="h-64">
-            {chartData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-ink-secondary">
-                No sales recorded yet.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
-                  <XAxis
-                    dataKey={salesView === "daily" ? "date" : "month"}
-                    tick={{ fontSize: 11, fill: "#525B56" }}
-                    axisLine={{ stroke: "#E2DDD2" }}
-                    tickLine={false}
-                  />
-                  <YAxis tick={{ fontSize: 11, fill: "#525B56" }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<GraphTooltip />} cursor={{ fill: "rgba(30, 86, 71, 0.05)" }} />
-                  <Bar dataKey="revenue" name="Revenue (₹)" fill="#1E5647" radius={[5, 5, 0, 0]} />
-                  <Bar dataKey="profit" name="Profit (₹)" fill="#C86D2D" radius={[5, 5, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
         </div>
+      )}
 
-        <div className="retail-card p-5">
-          <h2 className="text-base font-semibold text-ink-primary mb-1">
-            Category-wise Sales, Profit & Loss
-          </h2>
-          <p className="text-xs text-ink-secondary mb-4">
-            Hover over a category to view Revenue, Profit, and Expiry Loss
-          </p>
-          <div className="h-64">
-            {analytics.categorySales.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-ink-secondary">
-                No category sales data yet.
+      {/* TAB 2: PRODUCT VELOCITY */}
+      {reportTab === "velocity" && (
+        <div className="space-y-5 animate-fade-in-up">
+          <div className="retail-card p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border-warm pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-accent-olive" />
+                  <span>Top Performers ({periodLabel})</span>
+                </h2>
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  Fastest-moving and highest-profit products for the selected period.
+                </p>
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics.categorySales}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
-                  <XAxis
-                    dataKey="category"
-                    tick={{ fontSize: 11, fill: "#525B56" }}
-                    axisLine={{ stroke: "#E2DDD2" }}
-                    tickLine={false}
-                  />
-                  <YAxis tick={{ fontSize: 11, fill: "#525B56" }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<GraphTooltip />} cursor={{ fill: "rgba(30, 86, 71, 0.05)" }} />
-                  <Bar dataKey="revenue" name="Revenue (₹)" fill="#1E5647" radius={[5, 5, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      </div>
 
-      {/* Expired Products & Low Stock */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="retail-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-semibold text-ink-primary">
-              Expired Products & Loss
-            </h2>
-            <Link
-              href="/expiry-alerts"
-              className="text-xs font-medium text-accent-olive hover:underline"
-            >
-              Manage Expiry
-            </Link>
-          </div>
-          {expiredBatches.length === 0 ? (
-            <p className="text-xs text-ink-secondary">
-              No expired batches in inventory.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {expiredBatches.map((item) => (
-                <div
-                  key={item.batchId}
-                  className="p-3 rounded-lg bg-status-danger-bg/60 border border-status-danger/20 flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-ink-primary">
-                      {item.productName}
-                    </p>
-                    <p className="text-xs text-ink-secondary">
-                      Batch {item.batchNumber} · {item.quantity} {item.unit} · Expired{" "}
-                      {item.expiryDate}
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-status-danger shrink-0">
-                    Loss: {fmt(item.valueAtRisk)}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-border-warm bg-bg-secondary p-0.5">
+                  {(
+                    [
+                      { id: "all", label: "All Time" },
+                      { id: "month", label: "By Month" },
+                      { id: "day", label: "By Day" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPeriodMode(m.id)}
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                        periodMode === m.id
+                          ? "bg-white text-ink-primary shadow-sm"
+                          : "text-ink-secondary hover:text-ink-primary"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {periodMode === "month" && (
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="retail-input w-36 py-1.5 text-xs"
+                  >
+                    {availableMonths.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {periodMode === "day" && (
+                  <select
+                    value={selectedDay}
+                    onChange={(e) => setSelectedDay(e.target.value)}
+                    className="retail-input w-36 py-1.5 text-xs"
+                  >
+                    {availableDays.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-bg-main border border-border-warm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink-primary flex items-center gap-1.5">
+                    <Flame className="w-4 h-4 text-accent-amber" />
+                    <span>Fast-Selling (Top 3)</span>
+                  </h3>
+                  <span className="text-xs font-semibold text-status-success tabular-nums">
+                    {fmt(periodAnalytics.fastSellingProfit)} profit
                   </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                {periodAnalytics.fastSellingTop3.length === 0 ? (
+                  <p className="text-xs text-ink-secondary py-4 text-center">
+                    No sales in this period.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {periodAnalytics.fastSellingTop3.map((item, idx) => (
+                      <div
+                        key={item.productId}
+                        className="p-3 rounded-lg bg-white border border-border-warm space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 rounded-full bg-accent-amber-soft text-accent-amber font-bold text-[11px] flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="font-semibold text-ink-primary truncate">
+                              {item.name}
+                            </span>
+                          </div>
+                          <span className="shrink-0 font-semibold text-status-success tabular-nums">
+                            {fmt(item.profit)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-bg-secondary overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-accent-amber transition-all duration-500"
+                            style={{
+                              width: `${Math.round(
+                                (item.unitsSold / maxFastUnits) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-ink-secondary tabular-nums">
+                          {item.unitsSold} units sold · Revenue {fmt(item.revenue)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-        <div className="retail-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-semibold text-ink-primary flex items-center gap-1.5">
-              <TrendingDown className="w-4 h-4 text-status-warning" />
-              <span>Low Stock Products</span>
-            </h2>
-            <Link
-              href="/inventory"
-              className="text-xs font-medium text-accent-olive hover:underline"
-            >
-              Restock
-            </Link>
+              <div className="p-4 rounded-xl bg-bg-main border border-border-warm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink-primary flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-accent-olive" />
+                    <span>Maximum Profit Products</span>
+                  </h3>
+                  <span className="text-xs font-semibold text-accent-olive tabular-nums">
+                    {fmt(periodAnalytics.maxProfitSum)} profit
+                  </span>
+                </div>
+                {periodAnalytics.maxProfitProducts.length === 0 ? (
+                  <p className="text-xs text-ink-secondary py-4 text-center">
+                    No profitable sales in this period.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {periodAnalytics.maxProfitProducts.map((item, idx) => (
+                      <div
+                        key={item.productId}
+                        className="p-3 rounded-lg bg-white border border-border-warm space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 rounded-full bg-accent-sage-soft text-accent-olive font-bold text-[11px] flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="font-semibold text-ink-primary truncate">
+                              {item.name}
+                            </span>
+                          </div>
+                          <span className="shrink-0 font-semibold text-accent-olive tabular-nums">
+                            {fmt(item.profit)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-bg-secondary overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-accent-olive transition-all duration-500"
+                            style={{
+                              width: `${Math.round(
+                                (item.profit / maxProfitVal) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-ink-secondary tabular-nums">
+                          {item.unitsSold} units sold · Revenue {fmt(item.revenue)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-          {lowStockProducts.length === 0 ? (
-            <p className="text-xs text-ink-secondary">
-              All active products are above their low-stock threshold.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {lowStockProducts.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-ink-primary">
+
+          <div className="retail-card p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
+                <Layers className="w-4 h-4 text-ink-secondary" />
+                <span>Slow-Moving Products</span>
+              </h2>
+              <span className="text-xs text-ink-secondary tabular-nums">
+                {analytics.slowMoving.length} items
+              </span>
+            </div>
+            {analytics.slowMoving.length === 0 ? (
+              <p className="text-xs text-ink-secondary">No products available.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {analytics.slowMoving.map((item) => (
+                  <div
+                    key={item.productId}
+                    className="p-3 rounded-xl bg-bg-main/60 border border-border-warm hover:bg-white transition-colors flex items-center justify-between text-xs"
+                  >
+                    <span className="font-semibold text-ink-primary truncate pr-2">
                       {item.name}
-                    </p>
-                    <p className="text-xs text-ink-secondary">
-                      Alert threshold: {item.lowStockThreshold} {item.unit}
-                    </p>
+                    </span>
+                    <span className="text-ink-secondary font-medium shrink-0 tabular-nums">
+                      {item.unitsSold} sold · {fmt(item.revenue)}
+                    </span>
                   </div>
-                  <span className="text-xs font-semibold text-status-warning shrink-0">
-                    {item.totalQuantity} {item.unit} left
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Slow Moving Products */}
-      <div className="retail-card p-5">
-        <h2 className="text-base font-semibold text-ink-primary mb-3">
-          Slow-Moving Products
-        </h2>
-        {analytics.slowMoving.length === 0 ? (
-          <p className="text-xs text-ink-secondary">No products available.</p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {analytics.slowMoving.map((item) => (
-              <div
-                key={item.productId}
-                className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between text-sm"
-              >
-                <span className="font-medium text-ink-primary truncate pr-2">
-                  {item.name}
-                </span>
-                <span className="text-xs text-ink-secondary font-medium shrink-0">
-                  {item.unitsSold} sold · {fmt(item.revenue)}
-                </span>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* TAB 3: RISK & LOSSES */}
+      {reportTab === "risk" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-in-up">
+          <div className="retail-card p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-border-warm pb-3">
+              <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-status-danger" />
+                <span>Expired Products &amp; Loss</span>
+              </h2>
+              <Link
+                href="/expiry-alerts"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent-olive hover:underline"
+              >
+                <span>Manage Expiry</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            {expiredBatches.length === 0 ? (
+              <p className="text-xs text-ink-secondary py-6 text-center bg-bg-main rounded-xl border border-dashed border-border-warm">
+                No expired batches in inventory.
+              </p>
+            ) : (
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                {expiredBatches.map((item) => (
+                  <div
+                    key={item.batchId}
+                    className="p-3.5 rounded-xl bg-status-danger-bg/50 border border-status-danger/20 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink-primary truncate">
+                        {item.productName}
+                      </p>
+                      <p className="text-xs text-ink-secondary mt-0.5 tabular-nums">
+                        Batch {item.batchNumber} · {item.quantity} {item.unit} · Expired{" "}
+                        {item.expiryDate}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-status-danger/25 text-xs font-semibold text-status-danger shrink-0 tabular-nums">
+                      -{fmt(item.valueAtRisk)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="retail-card p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-border-warm pb-3">
+              <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
+                <TrendingDown className="w-4 h-4 text-status-warning" />
+                <span>Low Stock Products</span>
+              </h2>
+              <Link
+                href="/inventory"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent-olive hover:underline"
+              >
+                <span>Restock</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            {lowStockProducts.length === 0 ? (
+              <p className="text-xs text-ink-secondary py-6 text-center bg-bg-main rounded-xl border border-dashed border-border-warm">
+                All active products are above their low-stock threshold.
+              </p>
+            ) : (
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                {lowStockProducts.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-xl bg-bg-main border border-border-warm flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink-primary truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-xs text-ink-secondary mt-0.5 tabular-nums">
+                        Alert threshold: {item.lowStockThreshold} {item.unit}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-status-warning-bg text-status-warning text-xs font-semibold shrink-0 tabular-nums">
+                      {item.totalQuantity} {item.unit} left
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

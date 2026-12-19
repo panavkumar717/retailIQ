@@ -592,7 +592,7 @@ export default function CustomerStorePortal() {
 
       {/* Order Bag Drawer */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 bg-bg-sidebar/45 backdrop-blur-[1px] flex justify-end">
+        <div className="fixed inset-0 z-50 bg-transparent flex justify-end">
           <div className="bg-white w-full max-w-md h-full border-l border-border-warm shadow-elevated flex flex-col">
             <div className="h-16 px-5 border-b border-border-warm flex items-center justify-between">
               <h2 className="font-semibold text-base text-ink-primary">

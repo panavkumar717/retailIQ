@@ -7,8 +7,6 @@ import {
   Package,
   Archive,
   Edit3,
-  ChevronDown,
-  ChevronUp,
   QrCode,
   X,
   Download,
@@ -17,6 +15,9 @@ import {
   ImagePlus,
   ClipboardList,
   Layers,
+  Clock,
+  AlertTriangle,
+  Boxes,
 } from "lucide-react";
 import QRCode from "qrcode";
 import { ProductWithBatches, InventoryBatch } from "@/types/retail";
@@ -39,6 +40,25 @@ const CATEGORIES = [
   "Other",
 ];
 
+type StockView = "active" | "all" | "expired" | "archived" | "reserved" | "low_available";
+
+const STOCK_VIEWS: { id: StockView; label: string }[] = [
+  { id: "active", label: "Active" },
+  { id: "all", label: "All" },
+  { id: "low_available", label: "Low Stock" },
+  { id: "reserved", label: "Reserved" },
+  { id: "expired", label: "Expired" },
+  { id: "archived", label: "Archived" },
+];
+
+const EXPIRY_FILTERS = [
+  { id: "all", label: "All Expiry" },
+  { id: "expiring_7", label: "≤ 7 Days" },
+  { id: "expiring_30", label: "≤ 30 Days" },
+  { id: "expired", label: "Has Expired" },
+  { id: "low_stock", label: "Low / Out" },
+];
+
 function daysLeft(dateStr: string) {
   if (!dateStr) return 9999;
   const t = new Date();
@@ -46,6 +66,14 @@ function daysLeft(dateStr: string) {
   const e = new Date(dateStr);
   e.setHours(0, 0, 0, 0);
   return Math.ceil((e.getTime() - t.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function formatINR(value: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: value % 1 === 0 ? 0 : 2,
+  }).format(value);
 }
 
 export default function InventoryPage() {
@@ -56,19 +84,22 @@ export default function InventoryPage() {
   const [expiryFilter, setExpiryFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
-  type StockView = "active" | "all" | "expired" | "archived" | "reserved" | "low_available";
   const [stockView, setStockView] = useState<StockView>("active");
   const [tab, setTab] = useState<"products" | "orders">("products");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reservationProduct, setReservationProduct] = useState<ProductWithBatches | null>(null);
   const [actionError, setActionError] = useState("");
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductWithBatches | null>(null);
   const [editingBatch, setEditingBatch] = useState<InventoryBatch | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<ProductWithBatches | null>(null);
-  const [qrPreview, setQrPreview] = useState<{ batch: InventoryBatch; productName: string; dataUrl: string } | null>(null);
+  const [qrPreview, setQrPreview] = useState<{
+    batch: InventoryBatch;
+    productName: string;
+    dataUrl: string;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const loadProducts = useCallback(async () => {
@@ -172,7 +203,6 @@ export default function InventoryPage() {
     return viewAdjusted.filter((p) => {
       if (!showDeleted) {
         const available = p.availableQuantity ?? p.totalQuantity;
-        // Manually archived products and order-reserved stock are tracked separately.
         if (stockView === "archived" && !p.isArchived) return false;
         if (stockView === "reserved" && (p.reservedQuantity || 0) <= 0) return false;
         if (stockView === "low_available") {
@@ -195,10 +225,14 @@ export default function InventoryPage() {
       }
 
       if (expiryFilter === "expiring_7") {
-        return p.batches.some((b) => b.quantity > 0 && daysLeft(b.expiryDate) >= 0 && daysLeft(b.expiryDate) <= 7);
+        return p.batches.some(
+          (b) => b.quantity > 0 && daysLeft(b.expiryDate) >= 0 && daysLeft(b.expiryDate) <= 7
+        );
       }
       if (expiryFilter === "expiring_30") {
-        return p.batches.some((b) => b.quantity > 0 && daysLeft(b.expiryDate) >= 0 && daysLeft(b.expiryDate) <= 30);
+        return p.batches.some(
+          (b) => b.quantity > 0 && daysLeft(b.expiryDate) >= 0 && daysLeft(b.expiryDate) <= 30
+        );
       }
       if (expiryFilter === "expired") {
         return p.batches.some((b) => b.quantity > 0 && daysLeft(b.expiryDate) < 0);
@@ -211,9 +245,36 @@ export default function InventoryPage() {
     });
   }, [products, search, categoryFilter, expiryFilter, stockView, showDeleted]);
 
-  const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  // Keep selected product synced with filtered list (hidden until user clicks an item)
+  const selectedProduct = useMemo(() => {
+    if (!selectedId || filtered.length === 0) return null;
+    return filtered.find((p) => p.id === selectedId) || null;
+  }, [filtered, selectedId]);
+
+  const summaryStats = useMemo(() => {
+    const totalAvailable = filtered.reduce(
+      (sum, p) => sum + (p.availableQuantity ?? p.totalQuantity),
+      0
+    );
+    const lowOrOut = filtered.filter(
+      (p) => p.status === "low_stock" || p.status === "out_of_stock"
+    ).length;
+    const totalValue = filtered.reduce(
+      (sum, p) =>
+        sum +
+        p.batches.reduce(
+          (bSum, b) => bSum + b.sellingPrice * (b.availableQuantity ?? b.quantity),
+          0
+        ),
+      0
+    );
+    return {
+      count: filtered.length,
+      totalAvailable,
+      lowOrOut,
+      totalValue,
+    };
+  }, [filtered]);
 
   const handleDeleteBatch = async (batch: InventoryBatch) => {
     setActionError("");
@@ -368,7 +429,7 @@ export default function InventoryPage() {
     const dataUrl = await QRCode.toDataURL(payload, {
       width: 280,
       margin: 2,
-      color: { dark: "#162420", light: "#FFFFFF" },
+      color: { dark: "#111827", light: "#FFFFFF" },
     });
     setQrPreview({ batch, productName, dataUrl });
   };
@@ -381,10 +442,10 @@ export default function InventoryPage() {
       hidden: showDeleted,
     },
     {
-      label: expandedIds[prod.id] ? "Hide batches" : "View batches & QR",
+      label: "Inspect batches & QR",
       icon: Layers,
       hint: String(prod.batches.length),
-      onClick: () => toggleExpand(prod.id),
+      onClick: () => setSelectedId(prod.id),
     },
     {
       label: "Reservation details",
@@ -409,17 +470,18 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {/* Header + Action Buttons */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary">
+          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary tracking-tight">
             My Inventory
           </h1>
-          <p className="text-sm text-ink-secondary">
-            Track products, batch-wise quantities, prices, and expiry dates.
+          <p className="text-sm text-ink-secondary mt-0.5">
+            Tap any product card to inspect batch stock, pricing, QR labels, and expiry status.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -427,11 +489,13 @@ export default function InventoryPage() {
               setShowArchived(!showArchived);
               setStockView(!showArchived ? "archived" : "active");
             }}
-            className={`retail-btn-secondary ${
-              showArchived && !showDeleted ? "bg-bg-secondary border-border-strong" : ""
+            className={`retail-btn-secondary py-2 px-3.5 text-xs ${
+              showArchived && !showDeleted
+                ? "bg-accent-sage-soft/60 border-accent-olive text-accent-olive"
+                : ""
             }`}
           >
-            <Archive className="w-4 h-4" />
+            <Archive className="w-3.5 h-3.5" />
             <span>{showArchived && !showDeleted ? "View Active" : "Archived"}</span>
           </button>
           <button
@@ -441,46 +505,122 @@ export default function InventoryPage() {
               setStockView("active");
               setShowDeleted(!showDeleted);
             }}
-            className={`retail-btn-secondary ${
-              showDeleted ? "bg-bg-secondary border-border-strong" : ""
+            className={`retail-btn-secondary py-2 px-3.5 text-xs ${
+              showDeleted
+                ? "bg-status-danger-bg border-status-danger/40 text-status-danger"
+                : ""
             }`}
           >
-            <Trash2 className="w-4 h-4" />
-            <span>{showDeleted ? "View Active" : "Recently Deleted"}</span>
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{showDeleted ? "View Active" : "Deleted"}</span>
           </button>
           <button
             type="button"
             onClick={() => setAddModalOpen(true)}
-            className="retail-btn-primary"
+            className="retail-btn-primary py-2 px-4 text-xs"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Add Product</span>
           </button>
         </div>
       </div>
 
+      {/* Spacious Inventory Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="retail-card px-4 py-3.5 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-accent-sage-soft text-accent-olive flex items-center justify-center shrink-0">
+            <Boxes className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-ink-secondary uppercase tracking-wide">
+              Stock Value
+            </p>
+            <p className="text-base sm:text-lg font-semibold text-ink-primary leading-tight tabular-nums truncate">
+              {formatINR(summaryStats.totalValue)}
+            </p>
+          </div>
+        </div>
+
+        <div className="retail-card px-4 py-3.5 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-bg-secondary text-ink-primary flex items-center justify-center shrink-0">
+            <Package className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-ink-secondary uppercase tracking-wide">
+              Products
+            </p>
+            <p className="text-base sm:text-lg font-semibold text-ink-primary leading-tight tabular-nums">
+              {summaryStats.count}
+            </p>
+          </div>
+        </div>
+
+        <div className="retail-card px-4 py-3.5 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-status-success-bg text-status-success flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-ink-secondary uppercase tracking-wide">
+              Available Units
+            </p>
+            <p className="text-base sm:text-lg font-semibold text-ink-primary leading-tight tabular-nums">
+              {summaryStats.totalAvailable}
+            </p>
+          </div>
+        </div>
+
+        <div className="retail-card px-4 py-3.5 flex items-center gap-3">
+          <div
+            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+              summaryStats.lowOrOut > 0
+                ? "bg-status-warning-bg text-status-warning"
+                : "bg-bg-secondary text-ink-secondary"
+            }`}
+          >
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-ink-secondary uppercase tracking-wide">
+              Low / Out
+            </p>
+            <p
+              className={`text-base sm:text-lg font-semibold leading-tight tabular-nums ${
+                summaryStats.lowOrOut > 0 ? "text-status-warning" : "text-ink-primary"
+              }`}
+            >
+              {summaryStats.lowOrOut}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {actionError && (
-        <div className="p-3 rounded-lg bg-status-danger-bg border border-status-danger/20 text-xs text-status-danger flex items-start justify-between gap-2">
-          <span>{actionError}</span>
+        <div className="p-3.5 rounded-xl bg-status-danger-bg border border-status-danger/25 text-xs text-status-danger flex items-start justify-between gap-2 animate-fade-in-up">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{actionError}</span>
+          </div>
           <button type="button" onClick={() => setActionError("")} aria-label="Dismiss">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Tabs: products vs. customer order reservations */}
+      {/* Tabs: Products & Stock vs. Customer Orders */}
       <div className="flex gap-2 border-b border-border-warm">
-        {([
-          ["products", "Products & Stock"],
-          ["orders", "Customer Orders"],
-        ] as const).map(([key, label]) => (
+        {(
+          [
+            ["products", "Products & Stock"],
+            ["orders", "Customer Orders"],
+          ] as const
+        ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px ${
+            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 ${
               tab === key
-                ? "border-accent-olive text-accent-olive"
+                ? "border-accent-olive text-accent-olive font-semibold"
                 : "border-transparent text-ink-secondary hover:text-ink-primary"
             }`}
           >
@@ -492,416 +632,458 @@ export default function InventoryPage() {
       {tab === "orders" && <InventoryOrdersSection onStockChanged={loadProducts} />}
 
       {tab === "products" && (
-      <>
-      {/* Filters */}
-      <div className="retail-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <select
-          value={showDeleted ? "active" : stockView}
-          onChange={(e) => {
-            const v = e.target.value as StockView;
-            setShowDeleted(false);
-            setShowArchived(v === "archived");
-            setStockView(v);
-          }}
-          className="retail-input"
-          aria-label="Stock view"
-        >
-          <option value="active">Active products</option>
-          <option value="all">All products</option>
-          <option value="expired">Expired</option>
-          <option value="archived">Manually archived</option>
-          <option value="reserved">With reserved quantities</option>
-          <option value="low_available">Low available stock</option>
-        </select>
-        <div className="relative lg:col-span-1">
-          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by product name, brand, or barcode..."
-            className="retail-input pl-9"
-          />
-        </div>
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="retail-input"
-        >
-          <option value="All">All Categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
-          value={expiryFilter}
-          onChange={(e) => setExpiryFilter(e.target.value)}
-          className="retail-input"
-        >
-          <option value="all">All Stock & Expiry</option>
-          <option value="expiring_7">Expiring within 7 days</option>
-          <option value="expiring_30">Expiring within 30 days</option>
-          <option value="expired">Has Expired Batches</option>
-          <option value="low_stock">Low / Out of Stock</option>
-        </select>
-      </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Product Picker Grid (matching Bills & Sales) */}
+          <div
+            className={`${
+              selectedProduct ? "lg:col-span-7 xl:col-span-8" : "lg:col-span-12"
+            } retail-card p-4 sm:p-5 space-y-4 transition-all duration-200`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
+                <Package className="w-4 h-4 text-accent-olive" />
+                <span>
+                  {showDeleted ? "Recently Deleted" : "Inventory Catalog"}
+                </span>
+                <span className="text-xs font-normal text-ink-secondary">
+                  ({filtered.length} items)
+                </span>
+              </h2>
 
-      {/* Product List */}
-      {loading ? (
-        <div className="retail-card p-8 text-center text-sm text-ink-secondary">
-          Loading inventory...
-        </div>
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={Package}
-          title="No products match your filters"
-          description="Try clearing your search or add a new product batch to your store inventory."
-          action={
-            <button
-              type="button"
-              onClick={() => setAddModalOpen(true)}
-              className="retail-btn-primary"
-            >
-              <Plus className="w-4 h-4" /> Add Product
-            </button>
-          }
-        />
-      ) : (
-        <>
-          {/* Desktop Table */}
-          <div className="hidden md:block retail-card overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-bg-secondary/90 border-b border-border-warm text-[11px] uppercase tracking-[0.05em] font-semibold text-ink-secondary">
-                  <th className="py-3 px-4">Product</th>
-                  <th className="py-3 px-4">Stock</th>
-                  <th className="py-3 px-4">Pricing</th>
-                  <th className="py-3 px-4">Earliest Expiry</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-3 w-14 text-right">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-warm text-sm">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-ink-secondary absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search item, brand, barcode..."
+                  className="retail-input pl-9 py-2 text-xs w-full"
+                />
+              </div>
+            </div>
+
+            {/* Stock View & Expiry Filter Pills */}
+            {!showDeleted && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <div className="flex flex-wrap gap-1.5">
+                  {STOCK_VIEWS.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setShowDeleted(false);
+                        setShowArchived(v.id === "archived");
+                        setStockView(v.id);
+                      }}
+                      className={`retail-pill ${
+                        stockView === v.id ? "retail-pill-active" : "retail-pill-idle"
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={expiryFilter}
+                  onChange={(e) => setExpiryFilter(e.target.value)}
+                  aria-label="Filter by expiry or stock"
+                  className="retail-input py-1.5 px-3 text-xs w-full sm:w-auto sm:min-w-[140px]"
+                >
+                  {EXPIRY_FILTERS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap gap-1.5">
+              {["All", ...CATEGORIES].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`retail-pill ${
+                    categoryFilter === cat ? "retail-pill-active" : "retail-pill-idle"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Product Card Grid */}
+            {loading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-32 rounded-xl bg-bg-secondary/60 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : filtered.length === 0 ? (
+              <EmptyState
+                icon={Package}
+                title="No products match your filters"
+                description="Try clearing your search or add a new product batch to your store inventory."
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setAddModalOpen(true)}
+                    className="retail-btn-primary"
+                  >
+                    <Plus className="w-4 h-4" /> Add Product
+                  </button>
+                }
+              />
+            ) : (
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${
+                  selectedProduct ? "xl:grid-cols-3" : "lg:grid-cols-3 xl:grid-cols-4"
+                }`}
+              >
                 {filtered.map((prod) => {
                   const firstBatch = prod.batches[0];
-                  const isExpanded = Boolean(expandedIds[prod.id]);
-                  const reserved = prod.reservedQuantity || 0;
                   const available = prod.availableQuantity ?? prod.totalQuantity;
+                  const reserved = prod.reservedQuantity || 0;
+                  const isSelected = selectedProduct?.id === prod.id;
+                  const earliestDays = prod.earliestExpiry
+                    ? daysLeft(prod.earliestExpiry)
+                    : 9999;
+                  const hasDiscount =
+                    firstBatch &&
+                    firstBatch.mrp > firstBatch.sellingPrice &&
+                    firstBatch.discountPercent > 0;
+
                   return (
-                    <React.Fragment key={prod.id}>
-                      <tr className="hover:bg-bg-main/70 transition-colors align-middle">
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-3">
-                            <ProductThumbnail
-                              name={prod.name}
-                              category={prod.category}
-                              imageUrl={prod.imageUrl}
-                            />
-                            <div className="min-w-0">
-                              <p className="font-medium text-ink-primary">
-                                {prod.name}
-                                {prod.isArchived && (
-                                  <span className="ml-2 px-1.5 py-0.5 rounded bg-bg-secondary border border-border-warm text-[10px] font-medium text-ink-secondary align-middle">
-                                    Archived
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-xs text-ink-secondary">
-                                {prod.brand || "Generic"} · {prod.category}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(prod.id)}
-                                aria-expanded={isExpanded}
-                                className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-accent-olive hover:underline"
-                              >
-                                {prod.batches.length} batch
-                                {prod.batches.length === 1 ? "" : "es"}
-                                {isExpanded ? (
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                ) : (
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                )}
-                              </button>
+                    <div
+                      key={prod.id}
+                      onClick={() =>
+                        setSelectedId((prev) => (prev === prod.id ? null : prod.id))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedId((prev) => (prev === prod.id ? null : prod.id));
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer text-left ${
+                        isSelected
+                          ? "border-accent-olive bg-accent-sage-soft/20 shadow-sm"
+                          : "border-border-warm bg-bg-main/50 hover:border-accent-sage hover:bg-bg-card hover:shadow-card"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <ProductThumbnail
+                          name={prod.name}
+                          category={prod.category}
+                          imageUrl={prod.imageUrl}
+                          size="md"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-1">
+                            <p className="text-sm font-semibold text-ink-primary truncate">
+                              {prod.name}
+                            </p>
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="shrink-0 -mr-1 -mt-1"
+                            >
+                              <ActionMenu
+                                label={`Actions for ${prod.name}`}
+                                items={productMenuItems(prod)}
+                              />
                             </div>
                           </div>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <p className="font-semibold text-ink-primary">
-                            {available}{" "}
-                            <span className="text-xs font-normal text-ink-secondary">
-                              {prod.unit} available
-                            </span>
+                          <p className="text-[11px] text-ink-secondary truncate">
+                            {prod.brand ? `${prod.brand} · ` : ""}
+                            {prod.category}
                           </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
-                            <span>
-                              {prod.totalQuantity} in store
-                            </span>
-                            {reserved > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setReservationProduct(prod)}
-                                disabled={!prod.activeReservations}
-                                title="View reservation details"
-                                className="px-2 py-0.5 rounded-full font-medium bg-status-warning-bg text-status-warning border border-status-warning/25 hover:bg-status-warning/15 transition-colors"
-                              >
-                                {reserved} reserved
-                                {prod.activeReservations
-                                  ? ` · ${prod.activeReservations} order${
-                                      prod.activeReservations === 1 ? "" : "s"
-                                    }`
-                                  : ""}
-                              </button>
+                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                            {firstBatch ? (
+                              <>
+                                <span className="text-sm font-bold text-ink-primary tabular-nums">
+                                  {formatINR(firstBatch.sellingPrice)}
+                                </span>
+                                {hasDiscount && (
+                                  <>
+                                    <span className="text-[11px] text-ink-secondary line-through tabular-nums">
+                                      {formatINR(firstBatch.mrp)}
+                                    </span>
+                                    <span className="px-1.5 py-0.5 rounded bg-accent-sage-soft text-accent-olive text-[10px] font-semibold">
+                                      -{firstBatch.discountPercent}%
+                                    </span>
+                                  </>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-xs text-ink-muted">No active batch</span>
                             )}
                           </div>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          {firstBatch ? (
-                            <>
-                              <p className="font-semibold text-ink-primary">
-                                ₹{firstBatch.sellingPrice}
-                                <span className="ml-1 text-xs font-normal text-ink-secondary">
-                                  sell
-                                </span>
-                              </p>
-                              <p className="text-xs text-ink-secondary mt-1">
-                                Buy ₹{firstBatch.purchasePrice} · MRP ₹{firstBatch.mrp}
-                              </p>
-                            </>
-                          ) : (
-                            <span className="text-ink-muted">—</span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 text-xs text-ink-secondary whitespace-nowrap">
-                          {prod.earliestExpiry || "—"}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <StatusBadge status={prod.status} />
-                        </td>
-                        <td className="py-3.5 px-3 text-right">
-                          <ActionMenu
-                            label={`Actions for ${prod.name}`}
-                            items={productMenuItems(prod)}
-                          />
-                        </td>
-                      </tr>
-                      {isExpanded && (
-                        <tr className="bg-bg-main">
-                          <td colSpan={6} className="px-6 py-3">
-                            <p className="text-xs font-semibold text-ink-secondary mb-2">
-                              Batch-wise Stock ({prod.batches.length})
-                            </p>
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                              {prod.batches.map((b) => {
-                                const d = daysLeft(b.expiryDate);
-                                return (
-                                  <div
-                                    key={b.id}
-                                    className="p-3 rounded-lg bg-white border border-border-warm flex items-center justify-between gap-3"
-                                  >
-                                    <div>
-                                      <p className="text-xs font-semibold text-ink-primary">
-                                        Batch {b.batchNumber} · {b.quantity} {prod.unit}
-                                        {(b.reservedQuantity || 0) > 0 && (
-                                          <span className="text-status-warning font-medium">
-                                            {" "}
-                                            ({b.reservedQuantity} reserved · {b.availableQuantity} available)
-                                          </span>
-                                        )}
-                                      </p>
-                                      <p className="text-xs text-ink-secondary mt-0.5">
-                                        Buy ₹{b.purchasePrice} · Sell ₹{b.sellingPrice} · MRP ₹{b.mrp} · Exp:{" "}
-                                        <span
-                                          className={
-                                            d < 0
-                                              ? "text-status-danger font-medium"
-                                              : d <= 7
-                                              ? "text-status-warning font-medium"
-                                              : ""
-                                          }
-                                        >
-                                          {b.expiryDate || "N/A"}
-                                          {d < 0 ? " (Expired)" : d <= 30 ? ` (${d}d)` : ""}
-                                        </span>
-                                      </p>
-                                    </div>
-                                    <div className="flex items-center gap-2 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => openBatchQr(b, prod.name)}
-                                        className="retail-btn-secondary py-1.5 px-2.5 text-xs"
-                                      >
-                                        <QrCode className="w-3.5 h-3.5" />
-                                        <span>QR</span>
-                                      </button>
-                                      {d < 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeleteBatch(b)}
-                                          className="retail-btn-danger py-1.5 px-2.5 text-xs"
-                                          title={`Delete expired batch ${b.batchNumber}`}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                          <span>Delete Batch</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-3">
-            {filtered.map((prod) => {
-              const reserved = prod.reservedQuantity || 0;
-              const available = prod.availableQuantity ?? prod.totalQuantity;
-              return (
-                <div key={prod.id} className="retail-card p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <ProductThumbnail
-                        name={prod.name}
-                        category={prod.category}
-                        imageUrl={prod.imageUrl}
-                      />
-                      <div className="min-w-0">
-                        <h3 className="font-semibold text-sm text-ink-primary truncate">
-                          {prod.name}
-                        </h3>
-                        <p className="text-xs text-ink-secondary truncate">
-                          {prod.brand || "Generic"} · {prod.category}
-                        </p>
-                        <div className="mt-1 flex items-center gap-1.5">
-                          <StatusBadge status={prod.status} />
-                          {prod.isArchived && (
-                            <span className="px-1.5 py-0.5 rounded bg-bg-secondary border border-border-warm text-[10px] font-medium text-ink-secondary">
-                              Archived
-                            </span>
-                          )}
                         </div>
                       </div>
-                    </div>
-                    <ActionMenu
-                      label={`Actions for ${prod.name}`}
-                      items={productMenuItems(prod)}
-                    />
-                  </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-xs bg-bg-main p-2.5 rounded-lg border border-border-warm">
-                    <div>
-                      <p className="text-ink-secondary">Available</p>
-                      <p className="font-semibold text-ink-primary">
-                        {available} {prod.unit}
-                      </p>
-                      <p className="text-ink-secondary">{prod.totalQuantity} in store</p>
-                    </div>
-                    <div>
-                      <p className="text-ink-secondary">Sell / MRP</p>
-                      <p className="font-semibold text-ink-primary">
-                        {prod.batches[0]
-                          ? `₹${prod.batches[0].sellingPrice} / ₹${prod.batches[0].mrp}`
-                          : "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-ink-secondary">Earliest Exp</p>
-                      <p className="font-semibold text-ink-primary">
-                        {prod.earliestExpiry || "—"}
-                      </p>
-                    </div>
-                  </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-warm/80">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[11px] font-semibold text-ink-primary tabular-nums">
+                            {available} {prod.unit}
+                          </span>
+                          {reserved > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-status-warning-bg text-status-warning text-[10px] font-medium">
+                              {reserved} res
+                            </span>
+                          )}
+                          {earliestDays <= 7 && earliestDays >= 0 && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-status-warning-bg text-status-warning text-[10px] font-medium">
+                              <Clock className="w-2.5 h-2.5" />
+                              {earliestDays}d
+                            </span>
+                          )}
+                        </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                        <StatusBadge status={prod.status} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right Side: Sticky Product & Batch Inspector (appears when an item is clicked) */}
+          {selectedProduct && (
+            <div className="lg:col-span-5 xl:col-span-4 space-y-4 lg:sticky lg:top-4 animate-fade-in-up">
+              <div className="retail-card p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between border-b border-border-warm pb-3">
+                  <div className="flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-accent-olive" />
+                    <h2 className="text-base font-semibold text-ink-primary">
+                      Batch &amp; Stock Inspector
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-accent-sage-soft text-accent-olive text-xs font-semibold">
+                      {selectedProduct.batches.length} batch
+                      {selectedProduct.batches.length === 1 ? "" : "es"}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => toggleExpand(prod.id)}
-                      className="inline-flex items-center gap-0.5 text-xs font-medium text-accent-olive"
+                      onClick={() => setSelectedId(null)}
+                      aria-label="Close Batch & Stock Inspector"
+                      className="p-1 rounded-lg text-ink-secondary hover:bg-bg-secondary hover:text-ink-primary transition-colors"
                     >
-                      {expandedIds[prod.id]
-                        ? "Hide batches"
-                        : `View ${prod.batches.length} batch${prod.batches.length === 1 ? "" : "es"}`}
-                      {expandedIds[prod.id] ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
+                      <X className="w-4 h-4" />
                     </button>
-                    {reserved > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setReservationProduct(prod)}
-                        disabled={!prod.activeReservations}
-                        className="px-2 py-0.5 rounded-full text-xs font-medium bg-status-warning-bg text-status-warning border border-status-warning/25"
-                      >
-                        {reserved} reserved
-                        {prod.activeReservations
-                          ? ` · ${prod.activeReservations} order${
-                              prod.activeReservations === 1 ? "" : "s"
-                            }`
-                          : ""}
-                      </button>
-                    )}
+                  </div>
+                </div>
+
+                <div key={selectedProduct.id} className="space-y-4 animate-fade-in-up">
+                  {/* Product Header */}
+                  <div className="flex items-start gap-3">
+                    <ProductThumbnail
+                      name={selectedProduct.name}
+                      category={selectedProduct.category}
+                      imageUrl={selectedProduct.imageUrl}
+                      size="lg"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm font-semibold text-ink-primary truncate">
+                          {selectedProduct.name}
+                        </h3>
+                        {selectedProduct.isArchived && (
+                          <span className="px-1.5 py-0.5 rounded bg-bg-secondary border border-border-warm text-[10px] font-medium text-ink-secondary">
+                            Archived
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-ink-secondary truncate mt-0.5">
+                        {selectedProduct.brand || "Generic"} · {selectedProduct.category}
+                      </p>
+                      <div className="mt-1.5">
+                        <StatusBadge status={selectedProduct.status} />
+                      </div>
+                    </div>
                   </div>
 
-                  {expandedIds[prod.id] && (
-                    <div className="space-y-2 pt-2 border-t border-border-warm">
-                      {prod.batches.map((b) => (
-                        <div
-                          key={b.id}
-                          className="p-2.5 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <p className="font-medium text-ink-primary">
-                              {b.batchNumber} · {b.quantity} {prod.unit}
-                            </p>
-                            <p className="text-ink-secondary">
-                              Exp: {b.expiryDate || "N/A"} · ₹{b.sellingPrice}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openBatchQr(b, prod.name)}
-                              className="retail-btn-secondary py-1 px-2 text-xs"
-                            >
-                              QR
-                            </button>
-                            {daysLeft(b.expiryDate) < 0 && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteBatch(b)}
-                                className="retail-btn-danger py-1 px-2 text-xs"
-                                title={`Delete expired batch ${b.batchNumber}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                  {/* Stock Breakdown */}
+                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-bg-main border border-border-warm text-xs">
+                    <div>
+                      <p className="text-[11px] text-ink-secondary">Available</p>
+                      <p className="font-semibold text-ink-primary tabular-nums">
+                        {selectedProduct.availableQuantity ?? selectedProduct.totalQuantity}{" "}
+                        {selectedProduct.unit}
+                      </p>
                     </div>
-                  )}
+                    <div>
+                      <p className="text-[11px] text-ink-secondary">In Store</p>
+                      <p className="font-semibold text-ink-primary tabular-nums">
+                        {selectedProduct.totalQuantity} {selectedProduct.unit}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-ink-secondary">Reserved</p>
+                      {(selectedProduct.reservedQuantity || 0) > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setReservationProduct(selectedProduct)}
+                          disabled={!selectedProduct.activeReservations}
+                          className="font-semibold text-status-warning hover:underline tabular-nums text-left"
+                        >
+                          {selectedProduct.reservedQuantity} {selectedProduct.unit}
+                        </button>
+                      ) : (
+                        <p className="font-semibold text-ink-primary tabular-nums">0</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Actions */}
+                  <div className="flex flex-wrap gap-2">
+                    {!showDeleted && (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(selectedProduct)}
+                        className="retail-btn-primary py-2 px-3 text-xs flex-1"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit Product &amp; Price</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        showDeleted
+                          ? handleRestoreDeleted(selectedProduct)
+                          : handleToggleArchive(selectedProduct)
+                      }
+                      className="retail-btn-secondary py-2 px-3 text-xs"
+                    >
+                      {showDeleted ? (
+                        <>
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Restore</span>
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="w-3.5 h-3.5" />
+                          <span>{selectedProduct.isArchived ? "Unarchive" : "Archive"}</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingProduct(selectedProduct)}
+                      className="retail-btn-danger py-2 px-3 text-xs"
+                      title={showDeleted ? "Delete permanently" : "Delete product"}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Batches List */}
+                  <div className="space-y-2 pt-2 border-t border-border-warm">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-secondary">
+                      Batches ({selectedProduct.batches.length})
+                    </p>
+                    {selectedProduct.batches.length === 0 ? (
+                      <p className="text-xs text-ink-secondary py-3 text-center bg-bg-main rounded-lg border border-dashed border-border-warm">
+                        No batches recorded for this view.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                        {selectedProduct.batches.map((b) => {
+                          const d = daysLeft(b.expiryDate);
+                          return (
+                            <div
+                              key={b.id}
+                              className="p-3 rounded-lg bg-bg-main border border-border-warm space-y-2 transition-colors hover:border-border-strong"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <p className="text-xs font-semibold text-ink-primary">
+                                    Batch {b.batchNumber}
+                                  </p>
+                                  <p className="text-[11px] text-ink-secondary tabular-nums">
+                                    {b.quantity} {selectedProduct.unit}
+                                    {(b.reservedQuantity || 0) > 0 &&
+                                      ` (${b.reservedQuantity} res · ${b.availableQuantity} avail)`}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    d < 0
+                                      ? "bg-status-danger-bg text-status-danger"
+                                      : d <= 7
+                                      ? "bg-status-warning-bg text-status-warning"
+                                      : "bg-bg-card border border-border-warm text-ink-secondary"
+                                  }`}
+                                >
+                                  {b.expiryDate
+                                    ? d < 0
+                                      ? "Expired"
+                                      : d <= 30
+                                      ? `${d}d left`
+                                      : b.expiryDate
+                                    : "No exp"}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border-warm/70 text-[11px]">
+                                <span className="text-ink-secondary tabular-nums">
+                                  Buy ₹{b.purchasePrice} ·{" "}
+                                  <strong className="text-ink-primary">
+                                    Sell ₹{b.sellingPrice}
+                                  </strong>{" "}
+                                  · MRP ₹{b.mrp}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!showDeleted && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditModal(selectedProduct, b.id)}
+                                      className="px-2 py-1 rounded border border-border-warm bg-bg-card text-ink-primary hover:bg-bg-secondary font-medium transition-colors"
+                                    >
+                                      Edit
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => openBatchQr(b, selectedProduct.name)}
+                                    className="px-2 py-1 rounded border border-border-warm bg-bg-card text-ink-primary hover:bg-bg-secondary font-medium inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    <QrCode className="w-3 h-3" />
+                                    QR
+                                  </button>
+                                  {d < 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteBatch(b)}
+                                      className="p-1 rounded border border-status-danger/30 bg-status-danger-bg text-status-danger hover:bg-status-danger hover:text-white transition-colors"
+                                      title={`Delete expired batch ${b.batchNumber}`}
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-      </>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {reservationProduct && (
@@ -921,8 +1103,8 @@ export default function InventoryPage() {
 
       {/* Edit Product & Batch Price Modal */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6">
+        <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+          <div className="bg-bg-card border border-border-strong rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-ink-primary">
@@ -970,7 +1152,7 @@ export default function InventoryPage() {
                         );
                         setEditingBatch(found ? { ...found } : null);
                       }}
-                      className="retail-input bg-white text-xs py-2"
+                      className="retail-input bg-bg-card text-xs py-2"
                     >
                       {editingProduct.batches.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -1226,8 +1408,8 @@ export default function InventoryPage() {
 
       {/* Delete Confirmation Modal */}
       {deletingProduct && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+          <div className="bg-bg-card border border-border-strong rounded-xl w-full max-w-sm p-5 sm:p-6 space-y-4 shadow-elevated animate-modal-in">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-ink-primary">
                 Delete Product
@@ -1282,8 +1464,8 @@ export default function InventoryPage() {
 
       {/* Batch QR Modal */}
       {qrPreview && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-sm p-6 text-center space-y-4">
+        <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+          <div className="bg-bg-card border border-border-strong rounded-xl w-full max-w-sm p-6 text-center space-y-4 shadow-elevated animate-modal-in">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-ink-primary">
                 Batch QR Label
