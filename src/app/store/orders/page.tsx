@@ -44,7 +44,7 @@ export default function CustomerOrderHistoryPage() {
                 await QRCode.toDataURL(o.qrPayload!, {
                   width: 220,
                   margin: 2,
-                  color: { dark: "#292B27", light: "#FFFFFF" },
+                  color: { dark: "#162420", light: "#FFFFFF" },
                 }),
               ] as const
           )

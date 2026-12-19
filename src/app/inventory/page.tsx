@@ -368,7 +368,7 @@ export default function InventoryPage() {
     const dataUrl = await QRCode.toDataURL(payload, {
       width: 280,
       margin: 2,
-      color: { dark: "#292B27", light: "#FFFFFF" },
+      color: { dark: "#162420", light: "#FFFFFF" },
     });
     setQrPreview({ batch, productName, dataUrl });
   };
@@ -574,7 +574,7 @@ export default function InventoryPage() {
           <div className="hidden md:block retail-card overflow-hidden">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-bg-secondary/70 border-b border-border-warm text-xs font-medium text-ink-secondary">
+                <tr className="bg-bg-secondary/90 border-b border-border-warm text-[11px] uppercase tracking-[0.05em] font-semibold text-ink-secondary">
                   <th className="py-3 px-4">Product</th>
                   <th className="py-3 px-4">Stock</th>
                   <th className="py-3 px-4">Pricing</th>

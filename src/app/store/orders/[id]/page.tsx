@@ -89,7 +89,7 @@ function OrderDetailInner() {
         width: 320,
         margin: 2,
         errorCorrectionLevel: "M",
-        color: { dark: "#292B27", light: "#FFFFFF" },
+        color: { dark: "#162420", light: "#FFFFFF" },
       }).then(setQrUrl);
     } else {
       setQrUrl("");

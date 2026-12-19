@@ -569,17 +569,17 @@ export default function ReportsPage() {
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E6DF" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
                   <XAxis
                     dataKey={salesView === "daily" ? "date" : "month"}
-                    tick={{ fontSize: 11, fill: "#77786F" }}
-                    axisLine={{ stroke: "#E8E6DF" }}
+                    tick={{ fontSize: 11, fill: "#525B56" }}
+                    axisLine={{ stroke: "#E2DDD2" }}
                     tickLine={false}
                   />
-                  <YAxis tick={{ fontSize: 11, fill: "#77786F" }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<GraphTooltip />} />
-                  <Bar dataKey="revenue" name="Revenue (₹)" fill="#68765B" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="profit" name="Profit (₹)" fill="#A5AF94" radius={[4, 4, 0, 0]} />
+                  <YAxis tick={{ fontSize: 11, fill: "#525B56" }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<GraphTooltip />} cursor={{ fill: "rgba(30, 86, 71, 0.05)" }} />
+                  <Bar dataKey="revenue" name="Revenue (₹)" fill="#1E5647" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="profit" name="Profit (₹)" fill="#C86D2D" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -601,16 +601,16 @@ export default function ReportsPage() {
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics.categorySales}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E6DF" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
                   <XAxis
                     dataKey="category"
-                    tick={{ fontSize: 11, fill: "#77786F" }}
-                    axisLine={{ stroke: "#E8E6DF" }}
+                    tick={{ fontSize: 11, fill: "#525B56" }}
+                    axisLine={{ stroke: "#E2DDD2" }}
                     tickLine={false}
                   />
-                  <YAxis tick={{ fontSize: 11, fill: "#77786F" }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<GraphTooltip />} />
-                  <Bar dataKey="revenue" name="Revenue (₹)" fill="#68765B" radius={[4, 4, 0, 0]} />
+                  <YAxis tick={{ fontSize: 11, fill: "#525B56" }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<GraphTooltip />} cursor={{ fill: "rgba(30, 86, 71, 0.05)" }} />
+                  <Bar dataKey="revenue" name="Revenue (₹)" fill="#1E5647" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}

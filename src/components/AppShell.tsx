@@ -87,39 +87,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-bg-main text-ink-primary flex flex-col lg:flex-row">
-      {/* Desktop Sidebar */}
+      {/* Desktop Sidebar — Deep Botanical Forest Rail */}
       <aside
         aria-hidden={!sidebarOpen}
-        className={`hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-30 bg-white border-r border-border-warm transition-transform duration-200 ease-in-out ${
+        className={`hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-30 bg-bg-sidebar text-ink-inverse border-r border-border-sidebar transition-transform duration-200 ease-in-out ${
           sidebarOpen ? "lg:translate-x-0" : "lg:-translate-x-full"
         }`}
       >
-        <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-border-warm">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-accent-sage-soft border border-accent-sage/40 flex items-center justify-center text-accent-olive shrink-0">
-              <Store className="w-5 h-5" />
+        <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-border-sidebar">
+          <Link href="/dashboard" prefetch={navPrefetch} className="flex items-center gap-3 min-w-0 group">
+            <div className="w-9 h-9 rounded-lg bg-accent-amber flex items-center justify-center text-white shadow-[0_2px_6px_rgba(200,109,45,0.35)] shrink-0 group-hover:bg-accent-amber-hover transition-colors">
+              <Store className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
-              <p className="text-base font-semibold tracking-tight text-ink-primary leading-tight truncate">
+              <p className="text-[15px] font-semibold tracking-tight text-white leading-tight truncate">
                 Retail IQ
               </p>
-              <p className="text-[11px] text-ink-secondary truncate">
-                Store Inventory Manager
+              <p className="text-[11px] text-ink-inverse-muted truncate">
+                Store Operations
               </p>
             </div>
-          </div>
+          </Link>
           <button
             type="button"
             onClick={toggleSidebar}
             aria-label="Close sidebar"
             title="Close sidebar"
-            className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary hover:text-ink-primary transition-colors shrink-0"
+            className="p-1.5 rounded-lg text-ink-inverse-muted hover:bg-bg-sidebar-hover hover:text-white transition-colors shrink-0"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
+          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-inverse-muted/70">
+            Workspace
+          </p>
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -132,38 +135,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 prefetch={navPrefetch}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-all duration-150 ${
                   isActive
-                    ? "bg-accent-sage-soft text-accent-olive border border-accent-sage/40"
-                    : "text-ink-secondary hover:bg-bg-secondary hover:text-ink-primary"
+                    ? "bg-bg-sidebar-active text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+                    : "text-ink-inverse-muted hover:bg-bg-sidebar-hover hover:text-ink-inverse"
                 }`}
               >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-amber"
+                  />
+                )}
                 <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? "text-accent-olive" : "text-ink-secondary"
+                  className={`w-4 h-4 shrink-0 transition-colors ${
+                    isActive ? "text-accent-gold" : "text-ink-inverse-muted"
                   }`}
                 />
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-border-warm bg-bg-secondary/60 space-y-2">
+        <div className="p-3.5 border-t border-border-sidebar bg-black/15 space-y-2.5">
           <Link
             href="/store"
             prefetch={navPrefetch}
             target="_blank"
-            className="flex items-center justify-between px-3 py-2 rounded-lg bg-white border border-border-warm text-xs font-medium text-accent-olive hover:bg-accent-sage-soft/50 transition-colors"
+            className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-bg-sidebar-hover border border-white/10 text-xs font-semibold text-white hover:bg-bg-sidebar-active hover:border-white/20 transition-colors"
           >
             <span>Open Customer Store</span>
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3.5 h-3.5 text-accent-gold" />
           </Link>
-          <div className="flex items-center justify-between gap-2 text-[11px] pt-1">
-            <Link href="/" prefetch={navPrefetch} className="text-ink-secondary hover:text-ink-primary">
+          <div className="flex items-center justify-between gap-2 text-[11px] px-1 pt-0.5">
+            <Link
+              href="/"
+              prefetch={navPrefetch}
+              className="text-ink-inverse-muted hover:text-white transition-colors"
+            >
               Landing Page
             </Link>
-            <Link href="/auth?mode=signin" prefetch={navPrefetch} className="font-medium text-accent-olive hover:underline">
+            <Link
+              href="/auth?mode=signin"
+              prefetch={navPrefetch}
+              className="font-medium text-accent-gold hover:underline underline-offset-2"
+            >
               Sign In / Account
             </Link>
           </div>
@@ -171,16 +188,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Mobile & Tablet Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white border-b border-border-warm px-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-accent-sage-soft border border-accent-sage/40 flex items-center justify-center text-accent-olive">
+      <header className="lg:hidden sticky top-0 z-30 h-14 bg-bg-sidebar text-white border-b border-border-sidebar px-4 flex items-center justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-accent-amber flex items-center justify-center text-white shrink-0">
             <Store className="w-4 h-4" />
           </div>
-          <div>
-            <p className="text-sm font-semibold text-ink-primary leading-none">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white leading-none truncate">
               Retail IQ
             </p>
-            <p className="text-[11px] text-ink-secondary mt-0.5">
+            <p className="text-[11px] text-ink-inverse-muted mt-0.5 truncate">
               {currentItem.label}
             </p>
           </div>
@@ -190,7 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setMobileMenuOpen(true)}
           aria-label="Open navigation menu"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border-warm bg-bg-main px-3 py-1.5 text-xs font-medium text-ink-primary hover:bg-bg-secondary"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-bg-sidebar-hover px-3 py-1.5 text-xs font-medium text-white hover:bg-bg-sidebar-active transition-colors"
         >
           <Menu className="w-4 h-4" />
           <span>Menu</span>
@@ -201,14 +218,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-ink-primary/25"
+            className="fixed inset-0 bg-bg-sidebar/55 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] bg-white h-full border-r border-border-warm flex flex-col z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-border-warm">
+          <div className="relative w-72 max-w-[85vw] bg-bg-sidebar text-ink-inverse h-full border-r border-border-sidebar flex flex-col z-10 shadow-elevated">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-border-sidebar">
               <div className="flex items-center gap-2.5">
-                <Store className="w-5 h-5 text-accent-olive" />
-                <span className="font-semibold text-sm text-ink-primary">
+                <div className="w-7 h-7 rounded-md bg-accent-amber flex items-center justify-center text-white">
+                  <Store className="w-4 h-4" />
+                </div>
+                <span className="font-semibold text-sm text-white">
                   Retail IQ Menu
                 </span>
               </div>
@@ -216,12 +235,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Close navigation menu"
-                className="p-1.5 rounded-lg text-ink-secondary hover:bg-bg-secondary"
+                className="p-1.5 rounded-lg text-ink-inverse-muted hover:bg-bg-sidebar-hover hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+            <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive =
@@ -235,18 +254,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     href={item.href}
                     prefetch={navPrefetch}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium ${
+                    className={`relative flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                       isActive
-                        ? "bg-accent-sage-soft text-accent-olive"
-                        : "text-ink-secondary hover:bg-bg-secondary hover:text-ink-primary"
+                        ? "bg-bg-sidebar-active text-white"
+                        : "text-ink-inverse-muted hover:bg-bg-sidebar-hover hover:text-white"
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent-amber"
+                      />
+                    )}
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? "text-accent-gold" : "text-ink-inverse-muted"
+                      }`}
+                    />
                     <span>{item.label}</span>
                   </Link>
                 );
               })}
             </nav>
+            <div className="p-3.5 border-t border-border-sidebar bg-black/15">
+              <Link
+                href="/store"
+                prefetch={navPrefetch}
+                target="_blank"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-bg-sidebar-hover border border-white/10 text-xs font-semibold text-white"
+              >
+                <span>Open Customer Store</span>
+                <ExternalLink className="w-3.5 h-3.5 text-accent-gold" />
+              </Link>
+            </div>
           </div>
         </div>
       )}
@@ -259,36 +300,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {/* Desktop Top Bar when Sidebar is Collapsed */}
         {!sidebarOpen && (
-          <header className="hidden lg:flex sticky top-0 z-20 h-14 bg-white border-b border-border-warm px-6 items-center gap-3">
+          <header className="hidden lg:flex sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-sm border-b border-border-warm px-6 items-center gap-3 shadow-[0_1px_2px_rgba(22,36,32,0.03)]">
             <button
               type="button"
               onClick={toggleSidebar}
               aria-label="Open sidebar"
               title="Open sidebar"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-warm bg-bg-main px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:bg-bg-secondary transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-warm bg-bg-main px-2.5 py-1.5 text-xs font-semibold text-ink-primary hover:bg-bg-secondary hover:border-border-strong transition-colors"
             >
               <PanelLeftOpen className="w-4 h-4 text-accent-olive" />
               <span>Menu</span>
             </button>
             <div className="h-5 w-px bg-border-warm" />
             <div className="flex items-center gap-2 text-sm">
-              <Store className="w-4 h-4 text-accent-olive" />
+              <span className="w-5 h-5 rounded bg-accent-amber flex items-center justify-center text-white">
+                <Store className="w-3 h-3" />
+              </span>
               <span className="font-semibold text-ink-primary">Retail IQ</span>
               <span className="text-ink-muted">/</span>
-              <span className="text-ink-secondary">{currentItem.label}</span>
+              <span className="text-ink-secondary font-medium">{currentItem.label}</span>
             </div>
           </header>
         )}
 
         <main className="flex-1 pb-20 lg:pb-10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-7 animate-fade-in-up">
             {children}
           </div>
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-border-warm grid grid-cols-4 h-16">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-border-warm grid grid-cols-4 h-16 shadow-[0_-2px_8px_rgba(22,36,32,0.04)]">
         {MOBILE_BOTTOM_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive =
@@ -301,10 +344,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               prefetch={navPrefetch}
-              className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${
-                isActive ? "text-accent-olive" : "text-ink-secondary"
+              className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
+                isActive ? "text-accent-olive font-semibold" : "text-ink-secondary"
               }`}
             >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-5 h-[2px] rounded-b-full bg-accent-olive"
+                />
+              )}
               <Icon className="w-4 h-4" />
               <span>{item.label}</span>
             </Link>
