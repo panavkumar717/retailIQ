@@ -1,12 +1,24 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Clock, AlertTriangle, Sparkles, Edit3 } from "lucide-react";
+import {
+  Clock,
+  AlertTriangle,
+  Sparkles,
+  Edit3,
+  Search,
+  IndianRupee,
+  ShieldAlert,
+  Percent,
+  Calendar,
+  X,
+} from "lucide-react";
 import {
   ExpiryAlertItem,
   ExpiryBatchEditModal,
 } from "@/components/ExpiryBatchEditModal";
+import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 
 const WINDOWS = [
   { id: "all", label: "All Alerts" },
@@ -17,10 +29,20 @@ const WINDOWS = [
   { id: "30", label: "Within 30 Days" },
 ];
 
+function formatINR(value: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: value % 1 === 0 ? 0 : 2,
+  }).format(value);
+}
+
 export default function ExpiryAlertsPage() {
   const [alerts, setAlerts] = useState<ExpiryAlertItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [windowFilter, setWindowFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [inspectedBatchId, setInspectedBatchId] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<ExpiryAlertItem | null>(null);
 
   const loadAlerts = useCallback(async () => {
@@ -39,226 +61,446 @@ export default function ExpiryAlertsPage() {
     loadAlerts();
   }, [loadAlerts]);
 
-  const filtered = alerts.filter((a) => {
-    if (windowFilter === "expired") return a.daysRemaining < 0;
-    if (windowFilter === "3") return a.daysRemaining >= 0 && a.daysRemaining <= 3;
-    if (windowFilter === "7") return a.daysRemaining >= 0 && a.daysRemaining <= 7;
-    if (windowFilter === "15") return a.daysRemaining >= 0 && a.daysRemaining <= 15;
-    if (windowFilter === "30") return a.daysRemaining >= 0 && a.daysRemaining <= 30;
-    return true;
-  });
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return alerts.filter((a) => {
+      if (windowFilter === "expired" && a.daysRemaining >= 0) return false;
+      if (windowFilter === "3" && (a.daysRemaining < 0 || a.daysRemaining > 3))
+        return false;
+      if (windowFilter === "7" && (a.daysRemaining < 0 || a.daysRemaining > 7))
+        return false;
+      if (windowFilter === "15" && (a.daysRemaining < 0 || a.daysRemaining > 15))
+        return false;
+      if (windowFilter === "30" && (a.daysRemaining < 0 || a.daysRemaining > 30))
+        return false;
 
-  const totalRiskValue = filtered.reduce((s, a) => s + a.valueAtRisk, 0);
+      if (!q) return true;
+      return (
+        a.productName.toLowerCase().includes(q) ||
+        a.brand.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.batchNumber.toLowerCase().includes(q)
+      );
+    });
+  }, [alerts, windowFilter, search]);
+
+  const inspectedItem = useMemo(() => {
+    if (!inspectedBatchId || filtered.length === 0) return null;
+    return filtered.find((a) => a.batchId === inspectedBatchId) || null;
+  }, [filtered, inspectedBatchId]);
+
+  const summary = useMemo(() => {
+    const totalRiskValue = filtered.reduce((s, a) => s + a.valueAtRisk, 0);
+    const expiredCount = alerts.filter((a) => a.daysRemaining < 0).length;
+    const criticalCount = alerts.filter(
+      (a) => a.daysRemaining >= 0 && a.daysRemaining <= 3
+    ).length;
+    const weekCount = alerts.filter(
+      (a) => a.daysRemaining > 3 && a.daysRemaining <= 7
+    ).length;
+    const monthCount = alerts.filter(
+      (a) => a.daysRemaining > 7 && a.daysRemaining <= 30
+    ).length;
+    return {
+      totalRiskValue,
+      expiredCount,
+      criticalCount,
+      weekCount,
+      monthCount,
+      totalAll: alerts.length || 1,
+    };
+  }, [alerts, filtered]);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {/* Header + Compact Expiry Risk Summary Strip (matching Bills & Sales) */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary">
+          <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary tracking-tight">
             Expiry Alerts
           </h1>
           <p className="text-sm text-ink-secondary">
-            Batch-wise expiry tracking so only affected batches are flagged.
+            Batch-wise expiry tracking. Tap any batch card to inspect risk or apply clearance discounts.
           </p>
         </div>
-        <Link href="/smart-suggestions" className="retail-btn-primary self-start">
-          <Sparkles className="w-4 h-4" />
-          <span>View Clearance Discounts</span>
-        </Link>
-      </div>
 
-      {/* Filter Pills */}
-      <div className="flex flex-wrap gap-2">
-        {WINDOWS.map((w) => (
-          <button
-            key={w.id}
-            type="button"
-            onClick={() => setWindowFilter(w.id)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-              windowFilter === w.id
-                ? "bg-accent-olive text-white border-accent-olive"
-                : "bg-white text-ink-secondary border-border-warm hover:bg-bg-secondary"
-            }`}
+        <div className="retail-card px-4 py-3 bg-white flex flex-wrap items-center gap-4 sm:gap-5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-status-danger-bg text-status-danger flex items-center justify-center">
+              <IndianRupee className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-ink-secondary uppercase tracking-wide">
+                Value at Risk
+              </p>
+              <p className="text-base font-semibold text-status-danger leading-tight tabular-nums">
+                {formatINR(summary.totalRiskValue)}
+              </p>
+            </div>
+          </div>
+
+          <div className="h-7 w-px bg-border-warm hidden sm:block" />
+
+          <div>
+            <p className="text-[11px] text-ink-secondary">In View</p>
+            <p className="text-sm font-semibold text-ink-primary tabular-nums">
+              {filtered.length} batch{filtered.length === 1 ? "" : "es"}
+            </p>
+          </div>
+
+          {summary.expiredCount > 0 && (
+            <div>
+              <p className="text-[11px] text-ink-secondary">Expired</p>
+              <p className="text-sm font-semibold text-status-danger tabular-nums">
+                {summary.expiredCount}
+              </p>
+            </div>
+          )}
+
+          {summary.criticalCount > 0 && (
+            <div className="hidden sm:block">
+              <p className="text-[11px] text-ink-secondary">≤ 3 Days</p>
+              <p className="text-sm font-semibold text-status-warning tabular-nums">
+                {summary.criticalCount}
+              </p>
+            </div>
+          )}
+
+          <Link
+            href="/smart-suggestions"
+            className="retail-btn-primary py-2 px-3.5 text-xs sm:ml-auto"
           >
-            {w.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Summary Strip */}
-      <div className="retail-card p-4 flex flex-wrap items-center justify-between gap-4 bg-bg-secondary/50">
-        <div className="flex items-center gap-2.5 text-sm">
-          <Clock className="w-4 h-4 text-status-warning" />
-          <span className="font-medium text-ink-primary">
-            {filtered.length} batch{filtered.length === 1 ? "" : "es"} in this view
-          </span>
-        </div>
-        <div className="text-sm">
-          <span className="text-ink-secondary">Purchase Value at Risk: </span>
-          <span className="font-semibold text-status-danger">
-            ₹{totalRiskValue.toFixed(2)}
-          </span>
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Clearance Discounts</span>
+          </Link>
         </div>
       </div>
 
-      {loading ? (
-        <div className="retail-card p-8 text-center text-sm text-ink-secondary">
-          Loading expiry alerts...
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="retail-card p-8 text-center text-sm text-ink-secondary">
-          No batches found in this expiry window.
-        </div>
-      ) : (
-        <>
-          {/* Desktop Table */}
-          <div className="hidden md:block retail-card overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-bg-secondary/70 border-b border-border-warm text-xs font-medium text-ink-secondary">
-                  <th className="py-3 px-4">Product</th>
-                  <th className="py-3 px-4">Batch Number</th>
-                  <th className="py-3 px-4">Available Qty</th>
-                  <th className="py-3 px-4">Selling Price</th>
-                  <th className="py-3 px-4">Expiry Date</th>
-                  <th className="py-3 px-4">Days Remaining</th>
-                  <th className="py-3 px-4 text-right">Value at Risk</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-warm text-sm">
-                {filtered.map((item) => (
-                  <tr
+      {/* Main Split: Left = Batch Card Grid, Right = Sticky Batch Inspector (when an item is clicked) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Expiring Batches Grid */}
+        <div
+          className={`${
+            inspectedItem ? "lg:col-span-7 xl:col-span-8" : "lg:col-span-12"
+          } retail-card p-4 sm:p-5 space-y-4 transition-all duration-200`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
+              <Clock className="w-4 h-4 text-status-warning" />
+              <span>Tracked Batches</span>
+              <span className="text-xs font-normal text-ink-secondary">
+                ({filtered.length} items)
+              </span>
+            </h2>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-ink-secondary absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search product, brand, batch..."
+                className="retail-input pl-9 py-2 text-xs w-full"
+              />
+            </div>
+          </div>
+
+          {/* Window Filter Pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {WINDOWS.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setWindowFilter(w.id)}
+                className={`retail-pill ${
+                  windowFilter === w.id ? "retail-pill-active" : "retail-pill-idle"
+                }`}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Batch Cards */}
+          {loading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-32 rounded-xl bg-bg-secondary/60 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="py-12 text-center text-sm text-ink-secondary border border-dashed border-border-warm rounded-xl">
+              No batches found in this expiry window.
+            </div>
+          ) : (
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${
+                inspectedItem ? "xl:grid-cols-3" : "lg:grid-cols-3 xl:grid-cols-4"
+              }`}
+            >
+              {filtered.map((item) => {
+                const isSelected = inspectedItem?.batchId === item.batchId;
+                const isExpired = item.daysRemaining < 0;
+                const isCritical = !isExpired && item.daysRemaining <= 3;
+
+                return (
+                  <div
                     key={item.batchId}
-                    onClick={() => setSelectedItem(item)}
+                    onClick={() =>
+                      setInspectedBatchId((prev) =>
+                        prev === item.batchId ? null : item.batchId
+                      )
+                    }
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        setSelectedItem(item);
+                        setInspectedBatchId((prev) =>
+                          prev === item.batchId ? null : item.batchId
+                        );
                       }
                     }}
                     tabIndex={0}
                     role="button"
-                    aria-label={`Edit ${item.productName} batch ${item.batchNumber}`}
-                    className="hover:bg-accent-sage-soft/35 cursor-pointer transition-colors focus:outline-none focus:bg-accent-sage-soft/40"
+                    aria-label={`Inspect ${item.productName} batch ${item.batchNumber}`}
+                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer text-left ${
+                      isSelected
+                        ? "border-accent-olive bg-accent-sage-soft/20 shadow-sm"
+                        : isExpired
+                        ? "border-status-danger/30 bg-status-danger-bg/25 hover:border-status-danger/60 hover:bg-white hover:shadow-card"
+                        : "border-border-warm bg-bg-main/50 hover:border-accent-sage hover:bg-white hover:shadow-card"
+                    }`}
                   >
-                    <td className="py-3.5 px-4">
-                      <p className="font-medium text-ink-primary">
-                        {item.productName}
-                      </p>
-                      <p className="text-xs text-ink-secondary">
-                        {item.brand || item.category}
-                      </p>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs font-medium text-ink-primary">
-                      {item.batchNumber}
-                    </td>
-                    <td className="py-3.5 px-4 text-sm text-ink-primary">
-                      {item.quantity} {item.unit}
-                    </td>
-                    <td className="py-3.5 px-4 text-sm text-ink-primary">
-                      <span className="font-medium">
-                        ₹{item.sellingPrice.toFixed(2)}
-                      </span>
-                      {typeof item.discountPercent === "number" &&
-                        item.discountPercent > 0 && (
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-accent-sage-soft text-accent-olive text-[11px] font-medium">
-                            -{item.discountPercent}%
+                    <div className="flex items-start gap-3">
+                      <ProductThumbnail
+                        name={item.productName}
+                        category={item.category}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-ink-primary truncate">
+                          {item.productName}
+                        </p>
+                        <p className="text-[11px] text-ink-secondary truncate">
+                          {item.brand ? `${item.brand} · ` : ""}
+                          Batch {item.batchNumber}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                          <span className="text-sm font-bold text-ink-primary tabular-nums">
+                            {formatINR(item.sellingPrice)}
                           </span>
-                        )}
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-ink-secondary">
-                      {item.expiryDate}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      {item.daysRemaining < 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-status-danger-bg text-status-danger">
-                          <AlertTriangle className="w-3 h-3" /> Expired (
-                          {Math.abs(item.daysRemaining)}d ago)
+                          {typeof item.discountPercent === "number" &&
+                            item.discountPercent > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-accent-sage-soft text-accent-olive text-[10px] font-semibold">
+                                -{item.discountPercent}%
+                              </span>
+                            )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-warm/80">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-medium text-ink-secondary tabular-nums">
+                          {item.quantity} {item.unit}
                         </span>
-                      ) : (
                         <span
-                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                            item.daysRemaining <= 3
+                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                            isExpired || isCritical
                               ? "bg-status-danger-bg text-status-danger"
                               : item.daysRemaining <= 7
                               ? "bg-status-warning-bg text-status-warning"
                               : "bg-bg-secondary text-ink-secondary"
                           }`}
                         >
-                          {item.daysRemaining} day{item.daysRemaining === 1 ? "" : "s"}
+                          {isExpired ? (
+                            <>
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              Expired
+                            </>
+                          ) : (
+                            `${item.daysRemaining}d left`
+                          )}
                         </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-semibold text-ink-primary">
-                      ₹{item.valueAtRisk.toFixed(2)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-accent-olive">
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Edit
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </div>
 
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-3">
-            {filtered.map((item) => (
-              <div
-                key={item.batchId}
-                onClick={() => setSelectedItem(item)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedItem(item);
-                  }
-                }}
-                tabIndex={0}
-                role="button"
-                aria-label={`Edit ${item.productName} batch ${item.batchNumber}`}
-                className="retail-card p-4 space-y-2 cursor-pointer hover:border-accent-olive/50 transition-colors"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-ink-primary">
-                      {item.productName}
-                    </p>
-                    <p className="text-xs text-ink-secondary">
-                      Batch {item.batchNumber} · {item.quantity} {item.unit} · ₹
-                      {item.sellingPrice.toFixed(2)}
-                    </p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInspectedBatchId(item.batchId);
+                          setSelectedItem(item);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent-olive text-white text-xs font-medium hover:bg-accent-olive-hover transition-colors"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                    </div>
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Right Side: Sticky Batch Action Panel (appears when a batch card is clicked) */}
+        {inspectedItem && (
+          <div className="lg:col-span-5 xl:col-span-4 space-y-4 lg:sticky lg:top-4 animate-fade-in-up">
+            <div className="retail-card p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-border-warm pb-3">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-accent-amber" />
+                  <h2 className="text-base font-semibold text-ink-primary">
+                    Batch Action Panel
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                      item.daysRemaining < 0 || item.daysRemaining <= 3
+                    className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                      inspectedItem.daysRemaining < 0 ||
+                      inspectedItem.daysRemaining <= 3
                         ? "bg-status-danger-bg text-status-danger"
-                        : "bg-status-warning-bg text-status-warning"
+                        : inspectedItem.daysRemaining <= 7
+                        ? "bg-status-warning-bg text-status-warning"
+                        : "bg-bg-secondary text-ink-secondary"
                     }`}
                   >
-                    {item.daysRemaining < 0 ? "Expired" : `${item.daysRemaining}d left`}
+                    {inspectedItem.daysRemaining < 0
+                      ? `Expired ${Math.abs(inspectedItem.daysRemaining)}d ago`
+                      : `${inspectedItem.daysRemaining} day${
+                          inspectedItem.daysRemaining === 1 ? "" : "s"
+                        } left`}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedBatchId(null)}
+                    aria-label="Close Batch Action Panel"
+                    className="p-1 rounded-lg text-ink-secondary hover:bg-bg-secondary hover:text-ink-primary transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-border-warm">
-                  <span className="text-ink-secondary">Exp: {item.expiryDate}</span>
-                  <div className="flex items-center gap-3">
-                    <span className="font-semibold text-ink-primary">
-                      At risk: ₹{item.valueAtRisk.toFixed(2)}
+              </div>
+
+              <div key={inspectedItem.batchId} className="space-y-4 animate-fade-in-up">
+                <div className="flex items-start gap-3">
+                  <ProductThumbnail
+                    name={inspectedItem.productName}
+                    category={inspectedItem.category}
+                    size="lg"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold text-ink-primary truncate">
+                      {inspectedItem.productName}
+                    </h3>
+                    <p className="text-xs text-ink-secondary truncate">
+                      {inspectedItem.brand || inspectedItem.category} · Batch{" "}
+                      <span className="font-mono font-medium text-ink-primary">
+                        {inspectedItem.batchNumber}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-ink-secondary mt-1 flex items-center gap-1">
+                      <Calendar className="w-3 h-3" />
+                      <span>Expiry: {inspectedItem.expiryDate}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-bg-main border border-border-warm space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-ink-secondary">Available Stock</span>
+                    <span className="font-semibold text-ink-primary tabular-nums">
+                      {inspectedItem.quantity} {inspectedItem.unit}
                     </span>
-                    <span className="inline-flex items-center gap-1 font-medium text-accent-olive">
-                      <Edit3 className="w-3 h-3" />
-                      Edit
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-ink-secondary">Purchase / Sell</span>
+                    <span className="font-semibold text-ink-primary tabular-nums">
+                      {formatINR(inspectedItem.purchasePrice)} /{" "}
+                      {formatINR(inspectedItem.sellingPrice)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-border-warm">
+                    <span className="text-ink-secondary font-medium">
+                      Purchase Value at Risk
+                    </span>
+                    <span className="text-sm font-bold text-status-danger tabular-nums">
+                      {formatINR(inspectedItem.valueAtRisk)}
                     </span>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedItem(inspectedItem)}
+                  className="retail-btn-primary w-full py-2.5 text-sm"
+                >
+                  <Percent className="w-4 h-4" />
+                  <span>Edit Batch &amp; Apply Discount</span>
+                </button>
               </div>
-            ))}
+            </div>
+
+          {/* Compact Urgency Breakdown */}
+          <div className="retail-card p-4 sm:p-5 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+              Expiry Window Breakdown
+            </h3>
+            <div className="space-y-2.5 text-xs">
+              {[
+                {
+                  label: "Expired",
+                  count: summary.expiredCount,
+                  bar: "bg-status-danger",
+                  badge: "text-status-danger",
+                },
+                {
+                  label: "Critical (≤ 3 days)",
+                  count: summary.criticalCount,
+                  bar: "bg-accent-amber",
+                  badge: "text-status-warning",
+                },
+                {
+                  label: "Soon (4–7 days)",
+                  count: summary.weekCount,
+                  bar: "bg-accent-gold",
+                  badge: "text-status-warning",
+                },
+                {
+                  label: "Upcoming (8–30 days)",
+                  count: summary.monthCount,
+                  bar: "bg-accent-sage",
+                  badge: "text-accent-olive",
+                },
+              ].map((row) => (
+                <div key={row.label} className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-ink-secondary">{row.label}</span>
+                    <span className={`font-semibold tabular-nums ${row.badge}`}>
+                      {row.count}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-bg-secondary overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${row.bar}`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round((row.count / summary.totalAll) * 100)
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-        </>
-      )}
+        </div>
+        )}
+      </div>
 
       <ExpiryBatchEditModal
         item={selectedItem}

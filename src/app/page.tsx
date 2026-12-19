@@ -179,12 +179,12 @@ export default function WelcomeLandingPage() {
               </div>
             </div>
 
-            {/* Signature Dark Forest Store Ledger Snapshot */}
+            {/* Signature Dark Store Ledger Snapshot */}
             <div className="lg:col-span-5">
-              <div className="rounded-2xl bg-bg-sidebar text-ink-inverse border border-border-sidebar shadow-elevated overflow-hidden">
-                <div className="px-6 py-4 border-b border-border-sidebar flex items-center justify-between gap-3">
+              <div className="rounded-2xl bg-slate-900 text-slate-50 border border-slate-800 shadow-elevated overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-ink-inverse-muted">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-slate-400">
                       Morning Store Snapshot
                     </p>
                     <p className="text-[15px] font-semibold text-white mt-0.5">
@@ -199,45 +199,45 @@ export default function WelcomeLandingPage() {
 
                 <div className="p-6 space-y-4">
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="p-4 rounded-xl bg-bg-sidebar-hover border border-white/10">
-                      <p className="text-[11px] font-medium text-ink-inverse-muted">
+                    <div className="p-4 rounded-xl bg-slate-800/80 border border-white/10">
+                      <p className="text-[11px] font-medium text-slate-400">
                         Available Stock
                       </p>
                       <p className="text-2xl font-bold text-white tabular-nums mt-1">
                         139
-                        <span className="text-xs font-normal text-ink-inverse-muted ml-1">
+                        <span className="text-xs font-normal text-slate-400 ml-1">
                           units
                         </span>
                       </p>
                     </div>
-                    <div className="p-4 rounded-xl bg-bg-sidebar-hover border border-white/10">
-                      <p className="text-[11px] font-medium text-ink-inverse-muted">
+                    <div className="p-4 rounded-xl bg-slate-800/80 border border-white/10">
+                      <p className="text-[11px] font-medium text-slate-400">
                         Expiring Soon
                       </p>
-                      <p className="text-2xl font-bold text-accent-gold tabular-nums mt-1">
+                      <p className="text-2xl font-bold text-amber-400 tabular-nums mt-1">
                         5
-                        <span className="text-xs font-normal text-ink-inverse-muted ml-1">
+                        <span className="text-xs font-normal text-slate-400 ml-1">
                           batches
                         </span>
                       </p>
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-accent-amber/15 border border-accent-amber/35 space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-accent-gold">
+                  <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/30 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-emerald-300">
                       <TrendingDown className="w-3.5 h-3.5" />
                       <span>Smart Clearance Action</span>
                     </div>
-                    <p className="text-xs text-ink-inverse leading-relaxed">
+                    <p className="text-xs text-slate-200 leading-relaxed">
                       Good Day Butter Biscuits (<span className="font-mono text-white">GD-2026-A</span>) expires in 2 days. Offer 20% off (₹8) to recover ₹160 before expiry.
                     </p>
                   </div>
 
-                  <div className="pt-2 border-t border-border-sidebar flex items-center justify-between text-xs">
-                    <span className="text-ink-inverse-muted">Zero spreadsheets required</span>
+                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                    <span className="text-slate-400">Zero spreadsheets required</span>
                     <Link
                       href="/auth?mode=signin"
-                      className="font-semibold text-accent-gold hover:text-white transition-colors"
+                      className="font-semibold text-emerald-400 hover:text-white transition-colors"
                     >
                       Sign in →
                     </Link>
@@ -330,11 +330,11 @@ export default function WelcomeLandingPage() {
       </section>
 
       {/* CTA Footer */}
-      <footer className="bg-bg-sidebar text-ink-inverse border-t border-border-sidebar py-12">
+      <footer className="bg-slate-900 text-slate-50 border-t border-slate-800 py-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded bg-accent-amber flex items-center justify-center text-white">
+              <span className="w-6 h-6 rounded bg-accent-olive flex items-center justify-center text-white">
                 <Store className="w-3.5 h-3.5" />
               </span>
               <span className="text-sm font-bold text-white">Retail IQ</span>
@@ -342,14 +342,14 @@ export default function WelcomeLandingPage() {
             <p className="text-lg font-semibold text-white">
               Ready to organize your store with Retail IQ?
             </p>
-            <p className="text-xs text-ink-inverse-muted">
+            <p className="text-xs text-slate-400">
               Sign in to continue or create your store account in under a minute.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Link
               href="/auth?mode=signin"
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/20 bg-bg-sidebar-hover px-4 py-2.5 text-sm font-medium text-white hover:bg-bg-sidebar-active transition-colors"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/20 bg-slate-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700 transition-colors"
             >
               Sign In
             </Link>

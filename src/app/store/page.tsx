@@ -569,9 +569,9 @@ export default function CustomerStorePortal() {
           aria-live="polite"
           className="fixed bottom-5 right-5 left-5 sm:left-auto z-40 max-w-sm ml-auto animate-cart-pop"
         >
-          <div className="bg-bg-sidebar text-white px-4 py-3 rounded-xl shadow-elevated border border-border-sidebar flex items-center justify-between gap-3">
+          <div className="bg-accent-olive text-white px-4 py-3 rounded-xl shadow-elevated border border-accent-olive-hover flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <CheckCircle2 className="w-4 h-4 text-accent-gold shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
               <p className="text-xs sm:text-sm font-medium truncate">
                 Added <span className="font-semibold text-white">{addedToast.name}</span> to cart
               </p>
@@ -582,7 +582,7 @@ export default function CustomerStorePortal() {
                 setAddedToast(null);
                 setCartOpen(true);
               }}
-              className="text-xs font-semibold text-accent-gold hover:text-white shrink-0 underline underline-offset-2 transition-colors"
+              className="text-xs font-semibold text-white/90 hover:text-white shrink-0 underline underline-offset-2 transition-colors"
             >
               View Bag
             </button>
@@ -592,7 +592,7 @@ export default function CustomerStorePortal() {
 
       {/* Order Bag Drawer */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 bg-bg-sidebar/45 backdrop-blur-[1px] flex justify-end">
+        <div className="fixed inset-0 z-50 bg-transparent flex justify-end">
           <div className="bg-white w-full max-w-md h-full border-l border-border-warm shadow-elevated flex flex-col">
             <div className="h-16 px-5 border-b border-border-warm flex items-center justify-between">
               <h2 className="font-semibold text-base text-ink-primary">
