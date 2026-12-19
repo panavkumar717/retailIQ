@@ -108,8 +108,8 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-      <div className="bg-white border border-border-warm rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6">
+    <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+      <div className="bg-bg-card border border-border-strong rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-ink-primary">
             Add Product / New Stock Batch

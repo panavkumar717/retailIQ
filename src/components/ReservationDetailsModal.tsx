@@ -52,8 +52,8 @@ export function ReservationDetailsModal({
   }, [productId]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl border border-border-warm w-full max-w-4xl max-h-[85vh] flex flex-col">
+    <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+      <div className="bg-bg-card rounded-xl border border-border-strong shadow-elevated w-full max-w-4xl max-h-[85vh] flex flex-col animate-modal-in">
         <div className="px-5 py-4 border-b border-border-warm flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-ink-primary">Reservation details</h2>

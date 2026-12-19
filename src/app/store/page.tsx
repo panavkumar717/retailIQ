@@ -247,7 +247,7 @@ export default function CustomerStorePortal() {
       <header className="sticky top-0 z-30 bg-white border-b border-border-warm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-accent-sage-soft border border-accent-sage/40 flex items-center justify-center text-accent-olive shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-accent-amber flex items-center justify-center text-white shadow-[0_2px_6px_rgba(200,109,45,0.28)] shrink-0">
               <Store className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -279,24 +279,25 @@ export default function CustomerStorePortal() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-8">
         {/* Store Info Banner */}
-        <section className="retail-card p-5 sm:p-6 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-accent-sage-soft text-accent-olive">
+        <section className="rounded-2xl p-6 sm:p-8 bg-bg-sidebar text-ink-inverse border border-border-sidebar shadow-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
+          <div className="space-y-2 relative z-10">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-accent-amber/20 text-accent-gold border border-accent-amber/35">
+              <Sparkles className="w-3 h-3" />
               Storefront &amp; Today&apos;s Offers
             </span>
-            <h2 className="text-xl font-semibold text-ink-primary">
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               Fresh groceries, daily essentials &amp; special offers
             </h2>
-            <div className="flex flex-wrap items-center gap-4 text-xs text-ink-secondary pt-1">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-ink-inverse-muted pt-1">
               {data.shop.address && (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-accent-olive" />
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-accent-gold" />
                   {data.shop.address}
                 </span>
               )}
               {data.shop.phone && (
-                <span className="inline-flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5 text-accent-olive" />
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 text-accent-gold" />
                   {data.shop.phone}
                 </span>
               )}
@@ -307,15 +308,15 @@ export default function CustomerStorePortal() {
         {/* Combo Offers */}
         {data.combos.length > 0 && (
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-ink-primary flex items-center gap-2">
-              <Tag className="w-4 h-4 text-accent-olive" />
+            <h2 className="text-lg font-bold text-ink-primary flex items-center gap-2">
+              <Tag className="w-4 h-4 text-accent-amber" />
               <span>Combo Offers</span>
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {data.combos.map((combo) => (
                 <div
                   key={combo.id}
-                  className="retail-card p-4 flex flex-col justify-between gap-3"
+                  className="retail-card-interactive p-4 flex flex-col justify-between gap-3 border-t-2 border-t-accent-amber/60"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -375,8 +376,8 @@ export default function CustomerStorePortal() {
         {/* Active Campaigns & Discounted Items */}
         {(data.campaigns.length > 0 || data.discountedItems.length > 0) && (
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-ink-primary flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-accent-olive" />
+            <h2 className="text-lg font-bold text-ink-primary flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-accent-amber" />
               <span>Special &amp; Festival Offers</span>
             </h2>
             {data.campaigns.length > 0 && (
@@ -568,11 +569,11 @@ export default function CustomerStorePortal() {
           aria-live="polite"
           className="fixed bottom-5 right-5 left-5 sm:left-auto z-40 max-w-sm ml-auto animate-cart-pop"
         >
-          <div className="bg-ink-primary text-white px-4 py-3 rounded-xl shadow-lg border border-white/10 flex items-center justify-between gap-3">
+          <div className="bg-accent-olive text-white px-4 py-3 rounded-xl shadow-elevated border border-accent-olive-hover flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <CheckCircle2 className="w-4 h-4 text-accent-sage shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
               <p className="text-xs sm:text-sm font-medium truncate">
-                Added <span className="font-semibold">{addedToast.name}</span> to cart
+                Added <span className="font-semibold text-white">{addedToast.name}</span> to cart
               </p>
             </div>
             <button
@@ -581,7 +582,7 @@ export default function CustomerStorePortal() {
                 setAddedToast(null);
                 setCartOpen(true);
               }}
-              className="text-xs font-semibold text-accent-sage hover:text-white shrink-0 underline underline-offset-2"
+              className="text-xs font-semibold text-white/90 hover:text-white shrink-0 underline underline-offset-2 transition-colors"
             >
               View Bag
             </button>
@@ -591,8 +592,8 @@ export default function CustomerStorePortal() {
 
       {/* Order Bag Drawer */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/30 flex justify-end">
-          <div className="bg-white w-full max-w-md h-full border-l border-border-warm flex flex-col">
+        <div className="fixed inset-0 z-50 bg-transparent flex justify-end">
+          <div className="bg-white w-full max-w-md h-full border-l border-border-warm shadow-elevated flex flex-col">
             <div className="h-16 px-5 border-b border-border-warm flex items-center justify-between">
               <h2 className="font-semibold text-base text-ink-primary">
                 {checkoutStep === "bag"

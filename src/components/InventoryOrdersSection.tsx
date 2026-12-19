@@ -176,8 +176,8 @@ export function InventoryOrdersSection({ onStockChanged }: { onStockChanged?: ()
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/30 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-border-warm w-full max-w-lg max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+          <div className="bg-bg-card rounded-xl border border-border-strong shadow-elevated w-full max-w-lg max-h-[85vh] overflow-y-auto animate-modal-in">
             <div className="px-5 py-4 border-b border-border-warm flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold">{selected.id}</h3>

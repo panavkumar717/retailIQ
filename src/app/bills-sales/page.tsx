@@ -454,10 +454,10 @@ export default function BillsSalesPage() {
                 return (
                   <div
                     key={product.id}
-                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 ${
                       inCartQty > 0
                         ? "border-accent-olive bg-accent-sage-soft/20 shadow-sm"
-                        : "border-border-warm bg-bg-main/50 hover:border-accent-sage hover:bg-white"
+                        : "border-border-warm bg-bg-main/50 hover:border-accent-sage hover:bg-white hover:shadow-card"
                     }`}
                   >
                     <div className="flex items-start gap-3">
@@ -787,11 +787,11 @@ export default function BillsSalesPage() {
       {/* Bill Summary & Confirmation Popup */}
       {billModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-ink-primary/35 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4"
           onClick={() => !recordingSale && setBillModalOpen(false)}
         >
           <div
-            className="bg-white border border-border-warm rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-xl space-y-4"
+            className="bg-bg-card border border-border-strong rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-elevated space-y-4 animate-modal-in"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -821,8 +821,8 @@ export default function BillsSalesPage() {
             </div>
 
             {/* Added Items Table */}
-            <div className="border border-border-warm rounded-lg overflow-hidden">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="border border-border-warm rounded-lg overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs min-w-[360px]">
                 <thead>
                   <tr className="bg-bg-secondary/70 border-b border-border-warm text-ink-secondary">
                     <th className="py-2 px-3 font-medium">Item</th>

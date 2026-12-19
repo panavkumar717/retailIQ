@@ -567,26 +567,35 @@ export default function DashboardPage() {
           const Icon = kpi.icon;
           const iconColor =
             kpi.tone === "danger"
-              ? "text-status-danger bg-status-danger-bg"
+              ? "text-status-danger bg-status-danger-bg border border-status-danger/15"
               : kpi.tone === "warning"
-              ? "text-status-warning bg-status-warning-bg"
+              ? "text-status-warning bg-status-warning-bg border border-status-warning/20"
               : kpi.tone === "success"
-              ? "text-status-success bg-status-success-bg"
-              : "text-accent-olive bg-accent-sage-soft";
+              ? "text-status-success bg-status-success-bg border border-status-success/15"
+              : "text-accent-olive bg-accent-sage-soft border border-accent-sage/20";
+
+          const topAccent =
+            kpi.tone === "danger"
+              ? "border-t-2 border-t-status-danger/70"
+              : kpi.tone === "warning"
+              ? "border-t-2 border-t-accent-amber/70"
+              : kpi.tone === "success"
+              ? "border-t-2 border-t-status-success/70"
+              : "";
 
           return (
-            <div key={kpi.label} className="retail-card p-4">
+            <div key={kpi.label} className={`retail-card-interactive p-4 ${topAccent}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-ink-secondary">
                   {kpi.label}
                 </span>
                 <div
-                  className={`w-7 h-7 rounded-md flex items-center justify-center ${iconColor}`}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center ${iconColor}`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-4 h-4" />
                 </div>
               </div>
-              <p className="text-lg sm:text-xl font-semibold text-ink-primary mt-2">
+              <p className="text-lg sm:text-xl font-bold text-ink-primary tabular-nums mt-2.5 tracking-tight">
                 {kpi.value}
               </p>
             </div>
@@ -651,38 +660,40 @@ export default function DashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={stockSummaryData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E6DF" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2DDD2" vertical={false} />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: "#77786F" }}
-                    axisLine={{ stroke: "#E8E6DF" }}
+                    tick={{ fontSize: 11, fill: "#525B56" }}
+                    axisLine={{ stroke: "#E2DDD2" }}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: "#77786F" }}
+                    tick={{ fontSize: 11, fill: "#525B56" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
+                    cursor={{ fill: "rgba(30, 86, 71, 0.05)" }}
                     contentStyle={{
                       backgroundColor: "#FFFFFF",
-                      borderColor: "#E8E6DF",
-                      borderRadius: "8px",
+                      borderColor: "#C9C2B2",
+                      borderRadius: "10px",
                       fontSize: "12px",
-                      color: "#292B27",
+                      color: "#181D1A",
+                      boxShadow: "0 4px 12px rgba(22, 36, 32, 0.08)",
                     }}
                   />
                   <Bar
                     dataKey="stockIn"
                     name="Stock Added (units)"
-                    fill="#68765B"
-                    radius={[4, 4, 0, 0]}
+                    fill="#1E5647"
+                    radius={[5, 5, 0, 0]}
                   />
                   <Bar
                     dataKey="stockOut"
                     name="Stock Sold / Out (units)"
-                    fill="#A5AF94"
-                    radius={[4, 4, 0, 0]}
+                    fill="#C86D2D"
+                    radius={[5, 5, 0, 0]}
                   />
                 </BarChart>
               </ResponsiveContainer>
