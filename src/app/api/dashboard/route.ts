@@ -6,7 +6,7 @@ import {
   enrichProducts,
 } from "@/lib/retail-logic";
 import { getEnvironmentStatus } from "@/lib/store";
-import { getOrderStats, readDatabaseWithExpiry } from "@/lib/orders";
+import { getOrderStats, readDatabaseWithExpiry, reservedUnitsForBatch } from "@/lib/orders";
 
 export async function GET() {
   try {
@@ -37,6 +37,9 @@ export async function GET() {
           daysRemaining,
           purchasePrice: b.purchasePrice,
           sellingPrice: b.sellingPrice,
+          mrp: b.mrp,
+          discountPercent: b.discountPercent,
+          reservedQuantity: reservedUnitsForBatch(db, b.id),
           valueAtRisk: Number((b.purchasePrice * b.quantity).toFixed(2)),
         };
       })

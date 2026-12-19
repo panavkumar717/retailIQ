@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AddProductModal } from "@/components/AddProductModal";
+import {
+  ExpiryAlertItem,
+  ExpiryBatchEditModal,
+} from "@/components/ExpiryBatchEditModal";
 import {
   Package,
   Boxes,
@@ -18,6 +22,10 @@ import {
   Plus,
   ArrowRight,
   Sparkles,
+  Bell,
+  CheckCheck,
+  Edit3,
+  X,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -66,14 +74,14 @@ interface DashboardData {
     suggestedSellingPrice: number;
     potentialLossAvoided: number;
   }>;
-  expiryAlerts: Array<{
-    batchId: string;
-    productName: string;
-    batchNumber: string;
-    quantity: number;
+  expiryAlerts: ExpiryAlertItem[];
+  lowStockProducts?: Array<{
+    id: string;
+    name: string;
     unit: string;
-    daysRemaining: number;
-    valueAtRisk: number;
+    totalQuantity: number;
+    lowStockThreshold: number;
+    status: string;
   }>;
   recentMovements: Array<{
     id: string;
@@ -93,11 +101,32 @@ function formatINR(value: number) {
   }).format(value);
 }
 
+type NotificationTab = "all" | "expiry" | "stock" | "orders";
+
+interface DashboardNotification {
+  id: string;
+  category: "expiry" | "stock" | "orders";
+  severity: "danger" | "warning" | "info";
+  title: string;
+  description: string;
+  expiryItem?: ExpiryAlertItem;
+  href?: string;
+}
+
+const READ_NOTIFS_STORAGE_KEY = "retailiq_read_notifications";
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [stockMode, setStockMode] = useState<"daily" | "weekly" | "monthly">("daily");
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingExpiryItem, setEditingExpiryItem] = useState<ExpiryAlertItem | null>(
+    null
+  );
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<NotificationTab>("all");
+  const [readIds, setReadIds] = useState<string[]>([]);
+  const notifRef = useRef<HTMLDivElement | null>(null);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -114,6 +143,133 @@ export default function DashboardPage() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(READ_NOTIFS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setReadIds(parsed);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [notifOpen]);
+
+  const notifications = useMemo<DashboardNotification[]>(() => {
+    if (!data) return [];
+    const list: DashboardNotification[] = [];
+
+    for (const item of data.expiryAlerts || []) {
+      list.push({
+        id: `expiry-${item.batchId}-${item.daysRemaining}`,
+        category: "expiry",
+        severity: item.daysRemaining <= 3 ? "danger" : "warning",
+        title:
+          item.daysRemaining < 0
+            ? `${item.productName} expired (${Math.abs(item.daysRemaining)}d ago)`
+            : `${item.productName} expires in ${item.daysRemaining}d`,
+        description: `Batch ${item.batchNumber} · ${item.quantity} ${item.unit} · ₹${item.sellingPrice.toFixed(2)} · Risk ${formatINR(item.valueAtRisk)}`,
+        expiryItem: item,
+      });
+    }
+
+    for (const prod of data.lowStockProducts || []) {
+      list.push({
+        id: `stock-${prod.id}-${prod.totalQuantity}`,
+        category: "stock",
+        severity: prod.status === "out_of_stock" ? "danger" : "warning",
+        title:
+          prod.status === "out_of_stock"
+            ? `${prod.name} is out of stock`
+            : `${prod.name} is running low`,
+        description: `${prod.totalQuantity} ${prod.unit} left (threshold: ${prod.lowStockThreshold})`,
+        href: "/inventory",
+      });
+    }
+
+    if (data.orderStats && data.orderStats.pending > 0) {
+      list.push({
+        id: `orders-pending-${data.orderStats.pending}`,
+        category: "orders",
+        severity: "info",
+        title: `${data.orderStats.pending} pending customer order${
+          data.orderStats.pending === 1 ? "" : "s"
+        }`,
+        description: `${data.orderStats.totalReservedUnits} units awaiting pickup`,
+        href: "/inventory",
+      });
+    }
+
+    if ((data.suggestions || []).length > 0) {
+      list.push({
+        id: `suggestions-${data.suggestions.length}`,
+        category: "expiry",
+        severity: "info",
+        title: `${data.suggestions.length} clearance discount suggestion${
+          data.suggestions.length === 1 ? "" : "s"
+        }`,
+        description: "Review recommended markdowns to avoid expiry losses",
+        href: "/smart-suggestions",
+      });
+    }
+
+    return list;
+  }, [data]);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !readIds.includes(n.id)).length,
+    [notifications, readIds]
+  );
+
+  const filteredNotifications = useMemo(
+    () =>
+      notifTab === "all"
+        ? notifications
+        : notifications.filter((n) => n.category === notifTab),
+    [notifications, notifTab]
+  );
+
+  const markRead = (id: string) => {
+    setReadIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id].slice(-100);
+      try {
+        window.localStorage.setItem(READ_NOTIFS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const markAllRead = () => {
+    const allIds = notifications.map((n) => n.id);
+    setReadIds(allIds);
+    try {
+      window.localStorage.setItem(READ_NOTIFS_STORAGE_KEY, JSON.stringify(allIds));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   if (loading) {
     return (
@@ -210,7 +366,178 @@ export default function DashboardPage() {
             Welcome back, {data.shop.ownerName}. Here is today&apos;s store overview.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Notifications Bell Button + Panel */}
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              aria-label="Open notifications"
+              aria-expanded={notifOpen}
+              className="retail-btn-secondary relative"
+            >
+              <Bell className="w-4 h-4 text-accent-olive" />
+              <span>Notifications</span>
+              {unreadCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-status-danger text-white text-[11px] font-semibold">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="fixed inset-x-4 top-20 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[400px] z-40 bg-white border border-border-warm rounded-xl shadow-xl overflow-hidden">
+                <div className="p-3.5 border-b border-border-warm flex items-center justify-between gap-2 bg-bg-secondary/50">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink-primary">
+                      Store Notifications
+                    </h3>
+                    <p className="text-[11px] text-ink-secondary">
+                      {unreadCount} unread · {notifications.length} active alert
+                      {notifications.length === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-olive hover:underline"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Mark all read</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      aria-label="Close notifications"
+                      className="p-1 rounded-md text-ink-secondary hover:bg-bg-secondary"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Filter Tabs */}
+                <div className="px-3 py-2 border-b border-border-warm flex gap-1.5 overflow-x-auto">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "expiry", label: "Expiry" },
+                      { id: "stock", label: "Low Stock" },
+                      { id: "orders", label: "Orders" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setNotifTab(tab.id)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+                        notifTab === tab.id
+                          ? "bg-accent-olive text-white"
+                          : "bg-bg-secondary text-ink-secondary hover:text-ink-primary"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Notification List */}
+                <div className="max-h-96 overflow-y-auto divide-y divide-border-warm">
+                  {filteredNotifications.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-ink-secondary">
+                      No notifications in this category.
+                    </div>
+                  ) : (
+                    filteredNotifications.map((n) => {
+                      const isUnread = !readIds.includes(n.id);
+                      const badgeStyle =
+                        n.severity === "danger"
+                          ? "bg-status-danger-bg text-status-danger"
+                          : n.severity === "warning"
+                          ? "bg-status-warning-bg text-status-warning"
+                          : "bg-accent-sage-soft text-accent-olive";
+
+                      if (n.expiryItem) {
+                        const expiryItem = n.expiryItem;
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              markRead(n.id);
+                              setNotifOpen(false);
+                              setEditingExpiryItem(expiryItem);
+                            }}
+                            className={`w-full text-left p-3.5 hover:bg-bg-main transition-colors flex items-start justify-between gap-3 ${
+                              isUnread ? "bg-accent-sage-soft/20" : "bg-white"
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-1.5">
+                                {isUnread && (
+                                  <span className="w-2 h-2 rounded-full bg-status-danger shrink-0" />
+                                )}
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${badgeStyle}`}
+                                >
+                                  Expiry
+                                </span>
+                                <p className="text-xs font-semibold text-ink-primary truncate">
+                                  {n.title}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-ink-secondary">
+                                {n.description}
+                              </p>
+                            </div>
+                            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-accent-olive mt-0.5">
+                              <Edit3 className="w-3 h-3" />
+                              Edit
+                            </span>
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <Link
+                          key={n.id}
+                          href={n.href || "/dashboard"}
+                          onClick={() => {
+                            markRead(n.id);
+                            setNotifOpen(false);
+                          }}
+                          className={`block p-3.5 hover:bg-bg-main transition-colors ${
+                            isUnread ? "bg-accent-sage-soft/20" : "bg-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            {isUnread && (
+                              <span className="w-2 h-2 rounded-full bg-accent-olive shrink-0" />
+                            )}
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${badgeStyle}`}
+                            >
+                              {n.category === "stock" ? "Stock" : "Orders"}
+                            </span>
+                            <p className="text-xs font-semibold text-ink-primary truncate">
+                              {n.title}
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-ink-secondary mt-1">
+                            {n.description}
+                          </p>
+                        </Link>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <Link href="/qr-scanner" className="retail-btn-secondary">
             <QrCode className="w-4 h-4 text-accent-olive" />
             <span>Scan QR</span>
@@ -427,16 +754,19 @@ export default function DashboardPage() {
               </p>
             ) : (
               expiryAlerts.slice(0, 5).map((item) => (
-                <div
+                <button
                   key={item.batchId}
-                  className="p-3 rounded-lg bg-bg-main border border-border-warm flex items-center justify-between gap-3"
+                  type="button"
+                  onClick={() => setEditingExpiryItem(item)}
+                  className="w-full text-left p-3 rounded-lg bg-bg-main border border-border-warm hover:border-accent-olive/50 hover:bg-accent-sage-soft/25 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-ink-primary truncate">
                       {item.productName}
                     </p>
                     <p className="text-xs text-ink-secondary">
-                      Batch {item.batchNumber} · {item.quantity} {item.unit}
+                      Batch {item.batchNumber} · {item.quantity} {item.unit} · ₹
+                      {item.sellingPrice.toFixed(2)}
                     </p>
                   </div>
                   <span
@@ -452,7 +782,7 @@ export default function DashboardPage() {
                       ? "Expired"
                       : `${item.daysRemaining}d left`}
                   </span>
-                </div>
+                </button>
               ))
             )}
           </div>
@@ -554,6 +884,12 @@ export default function DashboardPage() {
       <AddProductModal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
+        onSaved={loadDashboard}
+      />
+
+      <ExpiryBatchEditModal
+        item={editingExpiryItem}
+        onClose={() => setEditingExpiryItem(null)}
         onSaved={loadDashboard}
       />
     </div>
