@@ -470,6 +470,7 @@ export function createSeedDatabase(): RetailDatabase {
     orders: [],
     orderItems: [],
     reservations: [],
+    writeOffs: [],
     campaigns: [
       {
         id: "camp_1",

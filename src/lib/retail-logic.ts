@@ -19,6 +19,34 @@ export function daysUntilExpiry(expiryDate: string): number {
   return Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+/** Returns YYYY-MM-DD in the shop's configured timezone (defaults to Asia/Kolkata). */
+export function localDateKey(isoOrDate: string | Date, timeZone = "Asia/Kolkata"): string {
+  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(d.getTime())) return String(isoOrDate).slice(0, 10);
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+/** True when a campaign is published (not draft) and within its startDate..endDate window. */
+export function isCampaignActiveToday(
+  campaign: { status: string; startDate?: string; endDate?: string },
+  timeZone = "Asia/Kolkata"
+): boolean {
+  if (campaign.status === "draft") return false;
+  const today = localDateKey(new Date(), timeZone);
+  if (campaign.startDate && campaign.startDate.slice(0, 10) > today) return false;
+  if (campaign.endDate && campaign.endDate.slice(0, 10) < today) return false;
+  return true;
+}
+
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -168,12 +196,17 @@ export function deductStockFifo(
       throw new Error(`Product not found for id ${line.productId}.`);
     }
     const availableBatches = db.batches.filter(
-      (b) => b.productId === line.productId && freeQty(b) > 0
+      (b) => b.productId === line.productId && freeQty(b) > 0 && daysUntilExpiry(b.expiryDate) >= 0
     );
     const totalAvailable = availableBatches.reduce((s, b) => s + freeQty(b), 0);
     if (totalAvailable < line.quantity) {
+      const hasOnlyExpired =
+        totalAvailable === 0 &&
+        db.batches.some((b) => b.productId === line.productId && freeQty(b) > 0 && daysUntilExpiry(b.expiryDate) < 0);
       throw new Error(
-        `Insufficient stock for "${product.name}". Requested ${line.quantity}, available ${totalAvailable}.`
+        hasOnlyExpired
+          ? `No fresh (non-expired) stock available for "${product.name}". Expired batches cannot be sold.`
+          : `Insufficient non-expired stock for "${product.name}". Requested ${line.quantity}, available ${totalAvailable}.`
       );
     }
   }
@@ -182,17 +215,10 @@ export function deductStockFifo(
 
   for (const line of lines) {
     const product = db.products.find((p) => p.id === line.productId)!;
-    // Earliest-expiring suitable batches first (non-expired preferred, then expired if only option)
+    // Earliest-expiring non-expired batches first (FEFO). Expired batches are never sold.
     const candidateBatches = db.batches
-      .filter((b) => b.productId === line.productId && freeQty(b) > 0)
-      .sort((a, b) => {
-        const da = daysUntilExpiry(a.expiryDate);
-        const dbDays = daysUntilExpiry(b.expiryDate);
-        const aExpired = da < 0 ? 1 : 0;
-        const bExpired = dbDays < 0 ? 1 : 0;
-        if (aExpired !== bExpired) return aExpired - bExpired;
-        return da - dbDays;
-      });
+      .filter((b) => b.productId === line.productId && freeQty(b) > 0 && daysUntilExpiry(b.expiryDate) >= 0)
+      .sort((a, b) => daysUntilExpiry(a.expiryDate) - daysUntilExpiry(b.expiryDate));
 
     let remaining = line.quantity;
     for (const batch of candidateBatches) {
@@ -278,9 +304,11 @@ export function computeSmartSuggestions(
   }
 
   const recommendations: DiscountRecommendation[] = [];
+  const reserved = getReservedByBatch(db);
 
   for (const batch of db.batches) {
-    if (batch.quantity <= 0) continue;
+    const freeQty = Math.max(0, batch.quantity - (reserved.get(batch.id) || 0));
+    if (freeQty <= 0) continue;
     const product = db.products.find(
       (p) => p.id === batch.productId && !p.isArchived && !p.deletedAt
     );
@@ -290,11 +318,11 @@ export function computeSmartSuggestions(
     if (days < 0 || days > 30) continue;
 
     const totalSold30d = soldByProduct.get(product.id) || 0;
-    const avgDailySales = Number(Math.max(0.2, totalSold30d / 30).toFixed(2));
+    const avgDailySales = Number((totalSold30d / 30).toFixed(2));
     const projectedUnitsSold = avgDailySales * Math.max(1, days);
 
-    // Recommend discount when stock exceeds projected sales before expiry, or expiry <= 15 days
-    if (batch.quantity > projectedUnitsSold || days <= 15) {
+    // Recommend discount when unreserved stock exceeds projected sales before expiry, or expiry <= 15 days
+    if (freeQty > projectedUnitsSold || days <= 15) {
       let suggestedDiscountPercent = 10;
       if (days <= 2) {
         suggestedDiscountPercent = 25;
@@ -308,21 +336,22 @@ export function computeSmartSuggestions(
         suggestedDiscountPercent = 8;
       }
 
-      // Cap discount if margin is tight unless urgent
       const basePrice = batch.mrp > 0 ? batch.mrp : batch.sellingPrice;
       const suggestedSellingPrice = Number(
         (basePrice * (1 - suggestedDiscountPercent / 100)).toFixed(2)
       );
       const belowCostWarning = suggestedSellingPrice < batch.purchasePrice;
       const estimatedRevenue = Number(
-        (suggestedSellingPrice * batch.quantity).toFixed(2)
+        (suggestedSellingPrice * freeQty).toFixed(2)
       );
       const potentialLossAvoided = Number(
-        (batch.purchasePrice * batch.quantity).toFixed(2)
+        (batch.purchasePrice * freeQty).toFixed(2)
       );
 
-      let reason = `Expires in ${days} day${days === 1 ? "" : "s"} with ${batch.quantity} ${product.unit} left`;
-      if (avgDailySales > 0) {
+      let reason = `Expires in ${days} day${days === 1 ? "" : "s"} with ${freeQty} unreserved ${product.unit} left`;
+      if (totalSold30d === 0) {
+        reason += " (no sales recorded in the last 30 days).";
+      } else {
         reason += ` (avg ${avgDailySales}/day — ${Math.round(projectedUnitsSold)} projected to sell at full price).`;
       }
 
@@ -333,7 +362,7 @@ export function computeSmartSuggestions(
         brand: product.brand,
         batchId: batch.id,
         batchNumber: batch.batchNumber,
-        availableQuantity: batch.quantity,
+        availableQuantity: freeQty,
         expiryDate: batch.expiryDate,
         daysRemaining: days,
         purchasePrice: batch.purchasePrice,
@@ -355,13 +384,18 @@ export function computeSmartSuggestions(
 }
 
 export function computeDashboardAndAnalytics(db: RetailDatabase) {
+  const timeZone = db.shop.timezone || "Asia/Kolkata";
   const activeProducts = db.products.filter((p) => !p.isArchived && !p.deletedAt);
   const enriched = enrichProducts(activeProducts, db.batches);
+  const reservedByBatch = getReservedByBatch(db);
 
+  let physicalStock = 0;
+  let reservedStock = 0;
   let availableStock = 0;
   let totalStockValue = 0;
   let potentialLossFromExpiry = 0;
   let expiredStockValue = 0;
+  let writeOffLoss = 0;
   let expiredBatchesCount = 0;
   let expiringSoonBatchesCount = 0;
   let lowStockProductsCount = 0;
@@ -379,15 +413,19 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
       const costVal = batch.purchasePrice * batch.quantity;
 
       if (days < 0) {
-        expiredBatchesCount++;
-        expiredStockValue += costVal;
+        // Active product expired batches counted below alongside archived products.
+        continue;
       } else {
-        availableStock += batch.quantity;
+        const resQty = Math.min(batch.quantity, reservedByBatch.get(batch.id) || 0);
+        const freeQty = Math.max(0, batch.quantity - resQty);
+        physicalStock += batch.quantity;
+        reservedStock += resQty;
+        availableStock += freeQty;
         totalStockValue += costVal;
 
         if (days <= 15) {
           expiringSoonBatchesCount++;
-          potentialLossFromExpiry += costVal;
+          potentialLossFromExpiry += batch.purchasePrice * freeQty;
         }
 
         const existingCat = categoryStockMap.get(prod.category) || {
@@ -395,26 +433,27 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
           quantity: 0,
           value: 0,
         };
-        existingCat.quantity += batch.quantity;
+        existingCat.quantity += freeQty;
         existingCat.value += costVal;
         categoryStockMap.set(prod.category, existingCat);
       }
     }
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateKey(new Date(), timeZone);
   let todaysSales = 0;
   let totalRevenue = 0;
   let costOfGoodsSold = 0;
   let totalDiscounts = 0;
+  let belowCostLoss = 0;
 
   const dailySalesMap = new Map<
     string,
-    { date: string; revenue: number; profit: number; loss: number }
+    { date: string; revenue: number; profit: number; loss: number; expiryLoss: number; belowCostLoss: number }
   >();
   const monthlySalesMap = new Map<
     string,
-    { month: string; revenue: number; profit: number; loss: number }
+    { month: string; revenue: number; profit: number; loss: number; expiryLoss: number; belowCostLoss: number }
   >();
   const categorySalesMap = new Map<
     string,
@@ -425,49 +464,67 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
     { productId: string; name: string; unitsSold: number; revenue: number; profit: number }
   >();
 
-  // Attribute expired batch losses to their expiry date & month
-  for (const prod of activeProducts) {
-    for (const batch of db.batches) {
-      if (batch.productId !== prod.id || batch.quantity <= 0) continue;
-      if (daysUntilExpiry(batch.expiryDate) < 0 && batch.expiryDate) {
-        const expLoss = Number((batch.purchasePrice * batch.quantity).toFixed(2));
-        const expDateKey = batch.expiryDate.slice(0, 10);
-        const expMonthKey = batch.expiryDate.slice(0, 7);
+  const addExpiryLossToBuckets = (dateKey: string, category: string, lossVal: number) => {
+    const monthKey = dateKey.slice(0, 7);
+    const dEntry = dailySalesMap.get(dateKey) || {
+      date: dateKey,
+      revenue: 0,
+      profit: 0,
+      loss: 0,
+      expiryLoss: 0,
+      belowCostLoss: 0,
+    };
+    dEntry.expiryLoss = Number((dEntry.expiryLoss + lossVal).toFixed(2));
+    dEntry.loss = Number((dEntry.loss + lossVal).toFixed(2));
+    dailySalesMap.set(dateKey, dEntry);
 
-        const dEntry = dailySalesMap.get(expDateKey) || {
-          date: expDateKey,
-          revenue: 0,
-          profit: 0,
-          loss: 0,
-        };
-        dEntry.loss = Number((dEntry.loss + expLoss).toFixed(2));
-        dailySalesMap.set(expDateKey, dEntry);
+    const mEntry = monthlySalesMap.get(monthKey) || {
+      month: monthKey,
+      revenue: 0,
+      profit: 0,
+      loss: 0,
+      expiryLoss: 0,
+      belowCostLoss: 0,
+    };
+    mEntry.expiryLoss = Number((mEntry.expiryLoss + lossVal).toFixed(2));
+    mEntry.loss = Number((mEntry.loss + lossVal).toFixed(2));
+    monthlySalesMap.set(monthKey, mEntry);
 
-        const mEntry = monthlySalesMap.get(expMonthKey) || {
-          month: expMonthKey,
-          revenue: 0,
-          profit: 0,
-          loss: 0,
-        };
-        mEntry.loss = Number((mEntry.loss + expLoss).toFixed(2));
-        monthlySalesMap.set(expMonthKey, mEntry);
+    const cEntry = categorySalesMap.get(category) || {
+      category,
+      revenue: 0,
+      profit: 0,
+      loss: 0,
+      units: 0,
+    };
+    cEntry.loss = Number((cEntry.loss + lossVal).toFixed(2));
+    categorySalesMap.set(category, cEntry);
+  };
 
-        const cEntry = categorySalesMap.get(prod.category) || {
-          category: prod.category,
-          revenue: 0,
-          profit: 0,
-          loss: 0,
-          units: 0,
-        };
-        cEntry.loss = Number((cEntry.loss + expLoss).toFixed(2));
-        categorySalesMap.set(prod.category, cEntry);
-      }
+  // Attribute currently-held expired batch losses (including archived products) to their expiry date & month
+  for (const batch of db.batches) {
+    if (batch.quantity <= 0) continue;
+    if (daysUntilExpiry(batch.expiryDate) < 0 && batch.expiryDate) {
+      const prod = db.products.find((p) => p.id === batch.productId);
+      const expLoss = Number((batch.purchasePrice * batch.quantity).toFixed(2));
+      expiredBatchesCount++;
+      expiredStockValue += expLoss;
+      addExpiryLossToBuckets(batch.expiryDate.slice(0, 10), prod?.category || "Other", expLoss);
     }
   }
 
+  // Include permanently logged write-offs so deleting an expired batch never erases its loss from P&L
+  for (const wo of db.writeOffs || []) {
+    const lossVal = Number(wo.totalLoss.toFixed(2));
+    writeOffLoss += lossVal;
+    expiredStockValue += lossVal;
+    const dateKey = wo.expiryDate ? wo.expiryDate.slice(0, 10) : localDateKey(wo.writtenOffAt, timeZone);
+    addExpiryLossToBuckets(dateKey, wo.category || "Other", lossVal);
+  }
+
   for (const sale of db.sales) {
-    const saleDateKey = sale.saleDate.slice(0, 10);
-    const saleMonthKey = sale.saleDate.slice(0, 7);
+    const saleDateKey = localDateKey(sale.saleDate, timeZone);
+    const saleMonthKey = saleDateKey.slice(0, 7);
 
     if (saleDateKey === todayStr) {
       todaysSales += sale.totalAmount;
@@ -477,13 +534,13 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
     totalDiscounts += sale.totalDiscount;
 
     let saleCogs = 0;
-    let saleLoss = 0;
+    let saleBelowCostLoss = 0;
     for (const item of sale.items) {
       const itemCost = item.purchasePrice * item.quantity;
       const itemProfit = item.lineTotal - itemCost;
       const itemLoss = itemProfit < 0 ? Math.abs(itemProfit) : 0;
       saleCogs += itemCost;
-      saleLoss += itemLoss;
+      saleBelowCostLoss += itemLoss;
 
       const prod = db.products.find((p) => p.id === item.productId);
       const category = prod?.category || "Other";
@@ -497,7 +554,6 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
       };
       catEntry.revenue += item.lineTotal;
       catEntry.profit += itemProfit;
-      catEntry.loss += itemLoss;
       catEntry.units += item.quantity;
       categorySalesMap.set(category, catEntry);
 
@@ -515,6 +571,7 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
     }
 
     costOfGoodsSold += saleCogs;
+    belowCostLoss += saleBelowCostLoss;
     const saleProfit = sale.totalAmount - saleCogs;
 
     const dEntry = dailySalesMap.get(saleDateKey) || {
@@ -522,10 +579,13 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
       revenue: 0,
       profit: 0,
       loss: 0,
+      expiryLoss: 0,
+      belowCostLoss: 0,
     };
     dEntry.revenue += sale.totalAmount;
     dEntry.profit += saleProfit;
-    dEntry.loss = Number((dEntry.loss + saleLoss).toFixed(2));
+    dEntry.belowCostLoss = Number((dEntry.belowCostLoss + saleBelowCostLoss).toFixed(2));
+    dEntry.loss = Number((dEntry.expiryLoss + dEntry.belowCostLoss).toFixed(2));
     dailySalesMap.set(saleDateKey, dEntry);
 
     const mEntry = monthlySalesMap.get(saleMonthKey) || {
@@ -533,10 +593,13 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
       revenue: 0,
       profit: 0,
       loss: 0,
+      expiryLoss: 0,
+      belowCostLoss: 0,
     };
     mEntry.revenue += sale.totalAmount;
     mEntry.profit += saleProfit;
-    mEntry.loss = Number((mEntry.loss + saleLoss).toFixed(2));
+    mEntry.belowCostLoss = Number((mEntry.belowCostLoss + saleBelowCostLoss).toFixed(2));
+    mEntry.loss = Number((mEntry.expiryLoss + mEntry.belowCostLoss).toFixed(2));
     monthlySalesMap.set(saleMonthKey, mEntry);
   }
 
@@ -583,9 +646,9 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
   };
 
   for (const mov of db.movements) {
-    const dayKey = mov.createdAt.slice(0, 10);
-    const weekKey = getWeekStartKey(mov.createdAt);
-    const monthKey = mov.createdAt.slice(0, 7);
+    const dayKey = localDateKey(mov.createdAt, timeZone);
+    const weekKey = getWeekStartKey(dayKey);
+    const monthKey = dayKey.slice(0, 7);
     const qtyIn = mov.quantityChange > 0 ? mov.quantityChange : 0;
     const qtyOut = mov.quantityChange < 0 ? Math.abs(mov.quantityChange) : 0;
 
@@ -615,9 +678,15 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
     .sort((a, b) => a.label.localeCompare(b.label))
     .slice(-6);
 
+  const grossProfit = Number((totalRevenue - costOfGoodsSold).toFixed(2));
+  const roundedExpiredLoss = Number(expiredStockValue.toFixed(2));
+  const netProfit = Number((grossProfit - roundedExpiredLoss).toFixed(2));
+
   return {
     summary: {
       totalProducts: activeProducts.length,
+      physicalStock,
+      reservedStock,
       availableStock,
       todaysSales: Number(todaysSales.toFixed(2)),
       expiringSoonCount: expiringSoonBatchesCount,
@@ -629,9 +698,12 @@ export function computeDashboardAndAnalytics(db: RetailDatabase) {
     analytics: {
       totalRevenue: Number(totalRevenue.toFixed(2)),
       costOfGoodsSold: Number(costOfGoodsSold.toFixed(2)),
-      grossProfit: Number((totalRevenue - costOfGoodsSold).toFixed(2)),
+      grossProfit,
+      netProfit,
+      belowCostLoss: Number(belowCostLoss.toFixed(2)),
+      writeOffLoss: Number(writeOffLoss.toFixed(2)),
       totalDiscounts: Number(totalDiscounts.toFixed(2)),
-      expiredStockValue: Number(expiredStockValue.toFixed(2)),
+      expiredStockValue: roundedExpiredLoss,
       potentialExpiryLoss: Number(potentialLossFromExpiry.toFixed(2)),
       fastMoving: velocityList.slice(0, 5),
       slowMoving,

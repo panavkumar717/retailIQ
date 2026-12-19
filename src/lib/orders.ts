@@ -11,7 +11,7 @@ import {
   SaleItem,
   StockMovement,
 } from "@/types/retail";
-import { getReservedByBatch } from "@/lib/retail-logic";
+import { getReservedByBatch, isCampaignActiveToday } from "@/lib/retail-logic";
 import { readDatabase, writeDatabase } from "@/lib/store";
 
 /**
@@ -319,7 +319,7 @@ export function createOrder(db: RetailDatabase, input: CreateOrderInput, now = n
       demands.push({ productId: product.id, quantity: line.quantity });
     } else if (line.type === "campaign") {
       const campaign = (db.campaigns || []).find(
-        (c) => c.id === line.campaignId && c.status !== "draft"
+        (c) => c.id === line.campaignId && isCampaignActiveToday(c, db.shop.timezone || "Asia/Kolkata")
       );
       const campProduct = campaign?.products.find((cp) => cp.productId === line.productId);
       const product = campProduct ? isPurchasable(db, line.productId) : null;

@@ -15,7 +15,7 @@ const createProductSchema = z.object({
   imageUrl: z.string().optional().default(""),
   barcode: z.string().optional().default(""),
   batchNumber: z.string().optional(),
-  quantity: z.number().int().min(0),
+  quantity: z.number().int().min(1, "Quantity must be at least 1"),
   purchasePrice: z.number().min(0),
   sellingPrice: z.number().min(0),
   mrp: z.number().min(0),

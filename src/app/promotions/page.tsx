@@ -190,7 +190,7 @@ export default function PromotionsPage() {
         });
       }
 
-      ctx.strokeStyle = "#68765B";
+      ctx.strokeStyle = "#1E5647";
       ctx.lineWidth = 4;
       ctx.strokeRect(32, 32, W - 64, H - 64);
 
