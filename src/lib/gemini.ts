@@ -14,7 +14,7 @@ interface GeminiModelConfig {
 const GEMINI_TEXT_MODELS: GeminiModelConfig[] = [
   { name: "gemini-2.5-flash", thinkingBudget: 0 },
   { name: "gemini-2.5-flash-lite" },
-  { name: "gemini-flash-latest", thinkingBudget: 0 },
+  { name: "gemini-2.0-flash" },
 ];
 
 function sleep(ms: number) {
@@ -56,7 +56,7 @@ export async function callGeminiJson(
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(12000),
             body: JSON.stringify({
               contents: [{ parts }],
               generationConfig,
@@ -79,10 +79,13 @@ export async function callGeminiJson(
         const errText = await response.text();
         lastError = `Gemini API (${modelCfg.name}) returned ${response.status}: ${errText.slice(0, 180)}`;
 
-        // Retry on 503 / 429; move to next model on 404 or persistent 503/400
-        if (response.status === 503 || response.status === 429) {
+        // Move to next model immediately on 429; retry once on 503
+        if (response.status === 429) {
+          break;
+        }
+        if (response.status === 503) {
           if (attempt === 0) {
-            await sleep(600);
+            await sleep(350);
             continue;
           }
           break;
@@ -105,7 +108,9 @@ export async function callGeminiJson(
     ok: false,
     status: lastStatus,
     error:
-      lastStatus === 503
+      lastStatus === 429
+        ? "Gemini API rate limit reached (429). Please wait 15–30 seconds before trying again, or type/paste your text to extract."
+        : lastStatus === 503
         ? "AI service is temporarily busy across available models. Please wait a few seconds and try again, or fill in the fields manually."
         : lastError,
   };

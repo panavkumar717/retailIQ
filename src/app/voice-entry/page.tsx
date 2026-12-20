@@ -355,9 +355,19 @@ export default function VoiceEntryPage() {
         if (seq !== extractSeqRef.current) return;
 
         if (!res.ok) {
+          const currentTranscript = latestTranscriptRef.current.trim();
+          if (currentTranscript) {
+            await runExtraction(currentTranscript, { force: true });
+            return;
+          }
           setNotice({
             type: "error",
-            text: json.error || "Gemini could not extract product details from audio.",
+            text:
+              res.status === 429
+                ? "AI voice rate limit reached (429). Please wait 15–30 seconds and try again, or type/paste your spoken text above and click Extract."
+                : res.status === 503
+                ? "AI voice service is temporarily busy (503). Please try again in a moment, or type/paste your spoken text above and click Extract."
+                : json.error || "Gemini could not extract product details from audio.",
           });
           return;
         }
@@ -381,7 +391,7 @@ export default function VoiceEntryPage() {
         }
       }
     },
-    [applyExtractedData, language]
+    [applyExtractedData, language, runExtraction]
   );
 
   const scheduleExtraction = useCallback(
@@ -448,57 +458,8 @@ export default function VoiceEntryPage() {
       setListening(true);
       setNotice({
         type: "info",
-        text: "Listening in any language... Pause briefly or tap stop to auto-fill slips.",
+        text: "Listening in any language... Speak your items, then tap Stop to extract.",
       });
-
-      // Voice Activity Detection: auto-extract via Gemini on short pause after speech
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          audioContextRef.current = ctx;
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 1024;
-          source.connect(analyser);
-          const samples = new Uint8Array(analyser.fftSize);
-
-          vadIntervalRef.current = setInterval(() => {
-            analyser.getByteTimeDomainData(samples);
-            let sumSq = 0;
-            for (let i = 0; i < samples.length; i++) {
-              const norm = (samples[i] - 128) / 128;
-              sumSq += norm * norm;
-            }
-            const rms = Math.sqrt(sumSq / samples.length);
-            const now = Date.now();
-
-            if (rms > 0.018) {
-              hasSpeechSinceLastSendRef.current = true;
-              lastSpeechTimeRef.current = now;
-            } else if (
-              hasSpeechSinceLastSendRef.current &&
-              !audioProcessingRef.current &&
-              now - lastSpeechTimeRef.current >= 1200 &&
-              audioChunksRef.current.length > 0
-            ) {
-              const mimeType = recorder.mimeType || "audio/webm";
-              const snapshot = new Blob(audioChunksRef.current, {
-                type: mimeType,
-              });
-              if (snapshot.size > lastSentBlobSizeRef.current + 1024) {
-                hasSpeechSinceLastSendRef.current = false;
-                void runAudioExtraction(snapshot);
-              }
-            }
-          }, 150);
-        }
-      } catch {
-        // VAD is optional; stopping the mic always processes the full recording
-      }
     } catch {
       stopVad();
       setListening(false);
@@ -512,11 +473,6 @@ export default function VoiceEntryPage() {
 
   const startListening = () => {
     setNotice(null);
-
-    if (language === "auto") {
-      void startAudioRecording();
-      return;
-    }
 
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -533,7 +489,7 @@ export default function VoiceEntryPage() {
     latestTranscriptRef.current = transcript;
 
     const rec = new SpeechRec();
-    rec.lang = language;
+    rec.lang = language === "auto" ? "en-IN" : language;
     rec.continuous = true;
     rec.interimResults = true;
 
@@ -553,7 +509,9 @@ export default function VoiceEntryPage() {
       latestTranscriptRef.current = fullText;
       setTranscript(fullText);
 
-      scheduleExtraction(fullText, hasNewFinal ? 350 : 900);
+      if (hasNewFinal) {
+        scheduleExtraction(fullText, 900);
+      }
     };
 
     rec.onerror = (event) => {
@@ -583,14 +541,22 @@ export default function VoiceEntryPage() {
         extractTimerRef.current = null;
       }
       if (latestTranscriptRef.current.trim()) {
-        void runExtraction(latestTranscriptRef.current);
+        void runExtraction(latestTranscriptRef.current, { force: true });
       }
     };
 
     recognitionRef.current = rec;
-    rec.start();
-    setRecordingMode("speech");
-    setListening(true);
+    try {
+      rec.start();
+      setRecordingMode("speech");
+      setListening(true);
+      setNotice({
+        type: "info",
+        text: "Listening... Speak your product details, then tap Stop to fill the fields.",
+      });
+    } catch {
+      void startAudioRecording();
+    }
   };
 
   const stopListening = () => {
