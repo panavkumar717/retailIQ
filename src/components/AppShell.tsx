@@ -22,6 +22,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 
+
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inventory", label: "My Inventory", icon: Package },
@@ -90,9 +91,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar — Deep Botanical Forest Rail */}
       <aside
         aria-hidden={!sidebarOpen}
-        className={`hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-30 bg-bg-sidebar text-ink-inverse border-r border-border-sidebar transition-transform duration-200 ease-in-out ${
-          sidebarOpen ? "lg:translate-x-0" : "lg:-translate-x-full"
-        }`}
+        className={`hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-30 bg-bg-sidebar text-ink-inverse border-r border-border-sidebar transition-transform duration-200 ease-in-out ${sidebarOpen ? "lg:translate-x-0" : "lg:-translate-x-full"
+          }`}
       >
         <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-border-sidebar">
           <Link href="/dashboard" prefetch={navPrefetch} className="flex items-center gap-3 min-w-0 group">
@@ -135,11 +135,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 prefetch={navPrefetch}
-                className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-all duration-150 ${
-                  isActive
+                className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-all duration-150 ${isActive
                     ? "bg-bg-sidebar-active text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]"
                     : "text-ink-inverse-muted hover:bg-bg-sidebar-hover hover:text-ink-inverse"
-                }`}
+                  }`}
               >
                 {isActive && (
                   <span
@@ -148,9 +147,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                 )}
                 <Icon
-                  className={`w-4 h-4 shrink-0 transition-colors ${
-                    isActive ? "text-accent-gold" : "text-ink-inverse-muted"
-                  }`}
+                  className={`w-4 h-4 shrink-0 transition-colors ${isActive ? "text-accent-gold" : "text-ink-inverse-muted"
+                    }`}
                 />
                 <span className="truncate">{item.label}</span>
               </Link>
@@ -254,11 +252,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     href={item.href}
                     prefetch={navPrefetch}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`relative flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                      isActive
+                    className={`relative flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive
                         ? "bg-bg-sidebar-active text-white"
                         : "text-ink-inverse-muted hover:bg-bg-sidebar-hover hover:text-white"
-                    }`}
+                      }`}
                   >
                     {isActive && (
                       <span
@@ -267,9 +264,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       />
                     )}
                     <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? "text-accent-gold" : "text-ink-inverse-muted"
-                      }`}
+                      className={`w-4 h-4 shrink-0 ${isActive ? "text-accent-gold" : "text-ink-inverse-muted"
+                        }`}
                     />
                     <span>{item.label}</span>
                   </Link>
@@ -294,9 +290,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ease-in-out ${
-          sidebarOpen ? "lg:pl-64" : "lg:pl-0"
-        }`}
+        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ease-in-out ${sidebarOpen ? "lg:pl-64" : "lg:pl-0"
+          }`}
       >
         {/* Desktop Top Bar when Sidebar is Collapsed */}
         {!sidebarOpen && (
@@ -347,9 +342,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               prefetch={navPrefetch}
-              className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
-                isActive ? "text-accent-olive font-semibold" : "text-ink-secondary"
-              }`}
+              className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${isActive ? "text-accent-olive font-semibold" : "text-ink-secondary"
+                }`}
             >
               {isActive && (
                 <span
