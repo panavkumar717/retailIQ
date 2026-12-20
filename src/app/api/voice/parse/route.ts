@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson } from "@/lib/gemini";
+import { isValidIsoDate, validateMfdAndExpiry } from "@/lib/retail-logic";
 
 const WORD_NUMBERS: Record<string, number> = {
   one: 1,
@@ -102,75 +103,266 @@ function fallbackParseTranscript(raw: string) {
   };
 }
 
+const CATEGORIES = [
+  "Biscuits & Snacks",
+  "Dairy & Bakery",
+  "Staples",
+  "Beverages",
+  "Personal Care",
+  "Household",
+  "Medicines",
+  "Other",
+];
+
+interface ExtractedVoiceItem {
+  productName: string | null;
+  brand: string | null;
+  category: string | null;
+  quantity: number | null;
+  unit: string | null;
+  purchasePrice: number | null;
+  sellingPrice: number | null;
+  mrp: number | null;
+  manufacturingDate: string | null;
+  expiryDate: string | null;
+  dateError?: string | null;
+}
+
+function fallbackParseItems(raw: string): ExtractedVoiceItem[] {
+  const segments = raw
+    .split(/\s*(?:;|\n|\band\s+(?:also\s+)?(?=(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|fifty)\b))\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (segments.length <= 1) {
+    return [fallbackParseTranscript(raw)];
+  }
+  return segments.map((seg) => fallbackParseTranscript(seg));
+}
+
+function toFiniteNumber(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string" && val.trim() !== "") {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function sanitizeExtractedItem(raw: Record<string, unknown>): ExtractedVoiceItem {
+  const mfdRaw = typeof raw.manufacturingDate === "string" ? raw.manufacturingDate.trim() : "";
+  const expRaw = typeof raw.expiryDate === "string" ? raw.expiryDate.trim() : "";
+
+  const manufacturingDate = mfdRaw && isValidIsoDate(mfdRaw) ? mfdRaw : null;
+  let expiryDate = expRaw && isValidIsoDate(expRaw) ? expRaw : null;
+  const dateError = validateMfdAndExpiry(manufacturingDate, expiryDate);
+  if (dateError && manufacturingDate && expiryDate && expiryDate < manufacturingDate) {
+    expiryDate = null;
+  }
+
+  const catRaw = typeof raw.category === "string" ? raw.category.trim() : "";
+  const category = CATEGORIES.includes(catRaw) ? catRaw : catRaw || null;
+
+  return {
+    productName:
+      typeof raw.productName === "string" && raw.productName.trim()
+        ? raw.productName.trim()
+        : null,
+    brand:
+      typeof raw.brand === "string" && raw.brand.trim()
+        ? raw.brand.trim()
+        : null,
+    category,
+    quantity: toFiniteNumber(raw.quantity),
+    unit:
+      typeof raw.unit === "string" && raw.unit.trim()
+        ? raw.unit.trim()
+        : "packets",
+    purchasePrice: toFiniteNumber(raw.purchasePrice),
+    sellingPrice: toFiniteNumber(raw.sellingPrice),
+    mrp: toFiniteNumber(raw.mrp),
+    manufacturingDate,
+    expiryDate,
+    dateError,
+  };
+}
+
+function buildExtractionPrompt(language?: string, transcriptText?: string) {
+  const today = new Date().toISOString().slice(0, 10);
+  const langHint =
+    !language || language === "auto"
+      ? "auto-detect the spoken language automatically (could be English, Hindi, Kannada, Tamil, Telugu, Marathi, Malayalam, Bengali, Gujarati, or mixed Hinglish/regional + English)"
+      : `language hint: ${language}`;
+
+  const baseInstructions = `You are a fast, accurate multilingual retail inventory assistant for an Indian shopkeeper.
+Today's date is ${today}.
+Voice input ${langHint}.
+
+Rules:
+1. Detect the spoken language and return "detectedLanguage" (human-readable name like "English", "Hindi", "Kannada", "Tamil", "Telugu", "Marathi", or "Hinglish") and "detectedLanguageCode" (BCP-47 tag like "en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "mr-IN").
+2. MULTIPLE ITEMS: If the speaker mentions multiple products/items in one utterance (e.g. separated by "and", commas, pauses, or separate phrases), extract EVERY product as its own item inside the "items" array in the order spoken. Even if there is only 1 product, return it as a 1-element "items" array.
+3. Normalize "productName" and "brand" into clean, properly capitalized English/Roman script for inventory registration even if the speech was in Hindi, Kannada, Tamil, Telugu, Marathi, or mixed language (keeping familiar Indian product names like "Parle-G", "Good Day", "Aashirvaad Atta", "Toor Dal", "Amul Milk").
+4. Map "category" to the single best match from: ${CATEGORIES.join(", ")}.
+5. Infer "brand" when obvious from a known product name (e.g. "Good Day" -> "Britannia", "Parle-G" -> "Parle", "Amul Milk" -> "Amul", "Maggi" -> "Nestle") or when explicitly stated; otherwise null.
+6. If the speaker mentions only one price or general amount (e.g. "10 rupees" or "amount 50"), map it to "sellingPrice".
+7. Normalize "unit" to a concise lowercase English unit such as "packets", "pieces", "kg", "grams", "litres", "bottles", "boxes", "units", etc.
+8. DATES: Never guess or invent missing dates. Only populate "manufacturingDate" or "expiryDate" as valid YYYY-MM-DD calendar dates if explicitly mentioned (including explicit relative phrases like "manufactured today", "expiry in 6 months", "MFD 10 Dec 2026", "expiry 15 August 2027"); otherwise return null. Ensure any returned date is a real calendar date.`;
+
+  const itemSchema = `{
+      "productName": string | null,
+      "brand": string | null,
+      "category": string | null,
+      "quantity": number | null,
+      "unit": string | null,
+      "purchasePrice": number | null,
+      "sellingPrice": number | null,
+      "mrp": number | null,
+      "manufacturingDate": string | null,
+      "expiryDate": string | null
+    }`;
+
+  if (transcriptText) {
+    return `${baseInstructions}
+Return ONLY valid JSON matching this schema:
+{
+  "detectedLanguage": string,
+  "detectedLanguageCode": string | null,
+  "items": [
+    ${itemSchema}
+  ]
+}
+
+Spoken text: "${transcriptText}"`;
+  }
+
+  return `${baseInstructions}
+First transcribe the spoken audio accurately into "transcript" (preserving the spoken words), then extract all items.
+Return ONLY valid JSON matching this schema:
+{
+  "detectedLanguage": string,
+  "detectedLanguageCode": string | null,
+  "transcript": string,
+  "items": [
+    ${itemSchema}
+  ]
+}`;
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const { transcript, language } = await request.json();
+    const body = await request.json();
+    const { transcript, audioBase64, mimeType, language } = body as {
+      transcript?: string;
+      audioBase64?: string;
+      mimeType?: string;
+      language?: string;
+    };
 
-    if (!transcript || typeof transcript !== "string" || !transcript.trim()) {
+    const hasTranscript = typeof transcript === "string" && transcript.trim().length > 0;
+    const hasAudio = typeof audioBase64 === "string" && audioBase64.trim().length > 0;
+
+    if (!hasTranscript && !hasAudio) {
       return NextResponse.json(
-        { error: "Speech transcript is required" },
+        { error: "Speech transcript or audio recording is required" },
         { status: 400 }
       );
     }
 
-    const fallback = fallbackParseTranscript(transcript);
+    const cleanedTranscript = hasTranscript ? transcript.trim() : "";
+    const fallbackItems = hasTranscript ? fallbackParseItems(cleanedTranscript) : [];
     const apiKey = process.env.GEMINI_API_KEY;
+
     if (!apiKey) {
+      if (fallbackItems.length === 0) {
+        return NextResponse.json(
+          { error: "GEMINI_API_KEY is not configured in .env.local for audio transcription." },
+          { status: 500 }
+        );
+      }
       return NextResponse.json({
         configured: false,
-        extracted: fallback,
+        usedGemini: false,
+        detectedLanguage: null,
+        detectedLanguageCode: null,
+        transcript: cleanedTranscript,
+        items: fallbackItems,
+        extracted: fallbackItems[0] ?? null,
         message:
-          "Extracted details from your voice input. Please verify the fields before saving.",
+          "GEMINI_API_KEY is not set; used basic local parser. Please verify the fields before saving.",
       });
     }
 
-    const prompt = `You are a retail inventory assistant for an Indian shopkeeper.
-Extract structured product stock entry details from the following spoken text (language: ${language || "en-IN"}).
-If the speaker mentions a general price or amount (e.g. "10 rupees" or "amount 50"), map it to sellingPrice.
-IMPORTANT: Never guess or invent missing dates. If manufacturingDate or expiryDate is not explicitly mentioned, return null for that field.
-Return ONLY valid JSON matching this schema:
-{
-  "productName": string | null,
-  "brand": string | null,
-  "category": string | null,
-  "quantity": number | null,
-  "unit": string | null,
-  "purchasePrice": number | null,
-  "sellingPrice": number | null,
-  "mrp": number | null,
-  "manufacturingDate": string | null (YYYY-MM-DD format if mentioned, else null),
-  "expiryDate": string | null (YYYY-MM-DD format if mentioned, else null)
-}
+    const parts = hasAudio
+      ? [
+          {
+            inlineData: {
+              mimeType: mimeType || "audio/webm",
+              data: audioBase64!,
+            },
+          },
+          { text: buildExtractionPrompt(language) },
+        ]
+      : [{ text: buildExtractionPrompt(language, cleanedTranscript) }];
 
-Spoken text: "${transcript.trim()}"`;
-
-    const result = await callGeminiJson(apiKey, [{ text: prompt }], 0.1);
+    const result = await callGeminiJson(apiKey, parts, 0.1);
     if (!result.ok) {
-      return NextResponse.json({
-        configured: true,
-        extracted: fallback,
-        fallbackUsed: true,
-        message: "Extracted details from your voice input. Please verify the fields below.",
-      });
+      if (fallbackItems.length > 0) {
+        return NextResponse.json({
+          configured: true,
+          usedGemini: false,
+          detectedLanguage: null,
+          detectedLanguageCode: null,
+          transcript: cleanedTranscript,
+          items: fallbackItems,
+          extracted: fallbackItems[0] ?? null,
+          fallbackUsed: true,
+          geminiError: result.error,
+          message:
+            "Gemini was unavailable, so basic local extraction was used. Please verify the fields below.",
+        });
+      }
+      return NextResponse.json(
+        { error: result.error || "Gemini failed to process audio." },
+        { status: result.status || 502 }
+      );
     }
 
     const ai = (result.data || {}) as Record<string, unknown>;
-    const merged = {
-      productName: ai.productName ?? fallback.productName,
-      brand: ai.brand ?? fallback.brand,
-      category: ai.category ?? fallback.category,
-      quantity: ai.quantity ?? fallback.quantity,
-      unit: ai.unit ?? fallback.unit,
-      purchasePrice: ai.purchasePrice ?? fallback.purchasePrice,
-      sellingPrice: ai.sellingPrice ?? fallback.sellingPrice,
-      mrp: ai.mrp ?? fallback.mrp,
-      manufacturingDate: ai.manufacturingDate ?? null,
-      expiryDate: ai.expiryDate ?? null,
-    };
+    const resolvedTranscript =
+      typeof ai.transcript === "string" && ai.transcript.trim()
+        ? ai.transcript.trim()
+        : cleanedTranscript;
+    const detectedLanguage =
+      typeof ai.detectedLanguage === "string" && ai.detectedLanguage.trim()
+        ? ai.detectedLanguage.trim()
+        : null;
+    const detectedLanguageCode =
+      typeof ai.detectedLanguageCode === "string" && ai.detectedLanguageCode.trim()
+        ? ai.detectedLanguageCode.trim()
+        : null;
+
+    const rawItems = Array.isArray(ai.items)
+      ? ai.items.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === "object"
+        )
+      : ai.productName !== undefined
+      ? [ai]
+      : [];
+
+    const sanitizedItems =
+      rawItems.length > 0
+        ? rawItems.map((item) => sanitizeExtractedItem(item))
+        : fallbackItems;
 
     return NextResponse.json({
       configured: true,
-      extracted: merged,
+      usedGemini: true,
+      detectedLanguage,
+      detectedLanguageCode,
+      transcript: resolvedTranscript,
+      items: sanitizedItems,
+      extracted: sanitizedItems[0] ?? null,
       model: result.model,
     });
   } catch (error) {

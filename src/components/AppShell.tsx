@@ -21,6 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
+import { RetailAssistantWidget } from "@/components/RetailAssistantWidget";
 
 
 const NAV_ITEMS = [
@@ -357,6 +358,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           );
         })}
       </nav>
+
+      <RetailAssistantWidget />
     </div>
   );
 }

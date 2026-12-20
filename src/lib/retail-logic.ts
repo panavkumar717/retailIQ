@@ -10,6 +10,36 @@ import {
   StockStatus,
 } from "@/types/retail";
 
+export function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function validateMfdAndExpiry(
+  manufacturingDate?: string | null,
+  expiryDate?: string | null
+): string | null {
+  const mfd = (manufacturingDate || "").trim();
+  const exp = (expiryDate || "").trim();
+
+  if (mfd && !isValidIsoDate(mfd)) {
+    return "Manufacturing date must be a valid calendar date (YYYY-MM-DD).";
+  }
+  if (exp && !isValidIsoDate(exp)) {
+    return "Expiry date must be a valid calendar date (YYYY-MM-DD).";
+  }
+  if (mfd && exp && exp < mfd) {
+    return "Expiry date cannot be before manufacturing date.";
+  }
+  return null;
+}
+
 export function daysUntilExpiry(expiryDate: string): number {
   if (!expiryDate) return 9999;
   const today = new Date();

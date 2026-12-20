@@ -6,14 +6,26 @@ export interface GeminiPart {
   };
 }
 
-const GEMINI_TEXT_MODELS = [
-  "gemini-3.8-flash",
-  "gemini-2.5-flash",
-  "gemini-3.8-flash-lite",
+interface GeminiModelConfig {
+  name: string;
+  thinkingBudget?: number;
+}
+
+const GEMINI_TEXT_MODELS: GeminiModelConfig[] = [
+  { name: "gemini-2.5-flash", thinkingBudget: 0 },
+  { name: "gemini-2.5-flash-lite" },
+  { name: "gemini-flash-latest", thinkingBudget: 0 },
 ];
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseGeminiJsonText(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const jsonText = fenced ? fenced[1] : trimmed;
+  return JSON.parse(jsonText || "{}");
 }
 
 export async function callGeminiJson(
@@ -24,22 +36,30 @@ export async function callGeminiJson(
   let lastStatus = 502;
   let lastError = "Gemini API request failed.";
 
-  for (const model of GEMINI_TEXT_MODELS) {
+  for (const modelCfg of GEMINI_TEXT_MODELS) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
+        const generationConfig: Record<string, unknown> = {
+          responseMimeType: "application/json",
+          temperature,
+        };
+        if (modelCfg.thinkingBudget !== undefined) {
+          generationConfig.thinkingConfig = {
+            thinkingBudget: modelCfg.thinkingBudget,
+          };
+        }
+
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          `https://generativelanguage.googleapis.com/v1beta/models/${modelCfg.name}:generateContent?key=${encodeURIComponent(
             apiKey
           )}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(15000),
             body: JSON.stringify({
               contents: [{ parts }],
-              generationConfig: {
-                responseMimeType: "application/json",
-                temperature,
-              },
+              generationConfig,
             }),
           }
         );
@@ -48,22 +68,26 @@ export async function callGeminiJson(
           const result = await response.json();
           const rawText =
             result?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-          return { ok: true, data: JSON.parse(rawText), model };
+          return {
+            ok: true,
+            data: parseGeminiJsonText(rawText),
+            model: modelCfg.name,
+          };
         }
 
         lastStatus = response.status;
         const errText = await response.text();
-        lastError = `Gemini API (${model}) returned ${response.status}: ${errText.slice(0, 180)}`;
+        lastError = `Gemini API (${modelCfg.name}) returned ${response.status}: ${errText.slice(0, 180)}`;
 
-        // Retry on 503 / 429; move to next model on 404 or persistent 503
+        // Retry on 503 / 429; move to next model on 404 or persistent 503/400
         if (response.status === 503 || response.status === 429) {
           if (attempt === 0) {
-            await sleep(900);
+            await sleep(600);
             continue;
           }
           break;
         }
-        if (response.status === 404) {
+        if (response.status === 404 || response.status === 400) {
           break;
         }
 
@@ -71,7 +95,7 @@ export async function callGeminiJson(
       } catch (err) {
         lastError = err instanceof Error ? err.message : "Network error calling Gemini API";
         if (attempt === 0) {
-          await sleep(800);
+          await sleep(500);
         }
       }
     }
