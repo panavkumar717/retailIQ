@@ -23,6 +23,7 @@ import {
   DiscountRecommendation,
   ProductWithBatches,
 } from "@/types/retail";
+import { daysUntilExpiry } from "@/lib/retail-logic";
 import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 
 function formatINR(value: number) {
@@ -202,10 +203,32 @@ export default function SmartSuggestionsPage() {
     return map;
   }, [comboItems]);
 
+  const activeStockMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      if (p.isArchived || p.deletedAt) {
+        map.set(p.id, 0);
+        continue;
+      }
+      const activeQty = (p.batches || [])
+        .filter((b) => daysUntilExpiry(b.expiryDate) >= 0)
+        .reduce(
+          (sum, b) =>
+            sum +
+            (b.availableQuantity ?? Math.max(0, b.quantity - (b.reservedQuantity || 0))),
+          0
+        );
+      map.set(p.id, activeQty);
+    }
+    return map;
+  }, [products]);
+
   const filteredComboProducts = useMemo(() => {
     const q = comboSearch.trim().toLowerCase();
     return products.filter((p) => {
       if (p.isArchived || p.deletedAt) return false;
+      const activeQty = activeStockMap.get(p.id) ?? 0;
+      if (activeQty <= 0) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -213,15 +236,20 @@ export default function SmartSuggestionsPage() {
         p.category.toLowerCase().includes(q)
       );
     });
-  }, [products, comboSearch]);
+  }, [products, comboSearch, activeStockMap]);
 
   const addProductToCombo = (productId: string) => {
+    const maxQty = activeStockMap.get(productId) ?? 0;
+    if (maxQty <= 0) return;
     setErrorMsg("");
     setComboItems((prev) => {
       const existing = prev.find((i) => i.productId === productId);
       if (existing) {
+        if (existing.quantity >= maxQty) return prev;
         return prev.map((i) =>
-          i.productId === productId ? { ...i, quantity: i.quantity + 1 } : i
+          i.productId === productId
+            ? { ...i, quantity: Math.min(i.quantity + 1, maxQty) }
+            : i
         );
       }
       return [...prev, { productId, quantity: 1 }];
@@ -229,13 +257,15 @@ export default function SmartSuggestionsPage() {
   };
 
   const updateComboQty = (productId: string, nextQty: number) => {
-    if (nextQty <= 0) {
+    const maxQty = activeStockMap.get(productId) ?? 0;
+    if (nextQty <= 0 || maxQty <= 0) {
       setComboItems((prev) => prev.filter((i) => i.productId !== productId));
       return;
     }
+    const clamped = Math.min(nextQty, maxQty);
     setComboItems((prev) =>
       prev.map((i) =>
-        i.productId === productId ? { ...i, quantity: nextQty } : i
+        i.productId === productId ? { ...i, quantity: clamped } : i
       )
     );
   };
@@ -254,6 +284,16 @@ export default function SmartSuggestionsPage() {
     if (validItems.length < 2) {
       setErrorMsg("Please select at least 2 products for your combo offer.");
       return;
+    }
+    for (const line of validItems) {
+      const maxQty = activeStockMap.get(line.productId) ?? 0;
+      if (line.quantity > maxQty) {
+        const prod = products.find((p) => p.id === line.productId);
+        setErrorMsg(
+          `Quantity for "${prod?.name || "item"}" cannot exceed available active stock (${maxQty}).`
+        );
+        return;
+      }
     }
     const numericComboPrice = Number(comboPrice);
     if (comboPrice === "" || Number.isNaN(numericComboPrice) || numericComboPrice < 0) {
@@ -722,8 +762,12 @@ export default function SmartSuggestionsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[540px] overflow-y-auto pr-1">
                   {filteredComboProducts.map((p) => {
                     const qty = comboQtyMap.get(p.id) || 0;
-                    const sell = p.batches[0]?.sellingPrice ?? 0;
-                    const mrp = p.batches[0]?.mrp ?? sell;
+                    const activeQty = activeStockMap.get(p.id) ?? 0;
+                    const activeBatch =
+                      p.batches.find((b) => daysUntilExpiry(b.expiryDate) >= 0) ||
+                      p.batches[0];
+                    const sell = activeBatch?.sellingPrice ?? 0;
+                    const mrp = activeBatch?.mrp ?? sell;
                     return (
                       <div
                         key={p.id}
@@ -763,14 +807,15 @@ export default function SmartSuggestionsPage() {
 
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-warm/80">
                           <span className="text-[11px] text-ink-secondary tabular-nums">
-                            {p.availableQuantity ?? p.totalQuantity} {p.unit}
+                            {activeQty} {p.unit}
                           </span>
 
                           {qty === 0 ? (
                             <button
                               type="button"
                               onClick={() => addProductToCombo(p.id)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent-olive text-white text-xs font-medium hover:bg-accent-olive-hover transition-colors"
+                              disabled={activeQty <= 0}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent-olive text-white text-xs font-medium hover:bg-accent-olive-hover disabled:opacity-40 transition-colors"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               <span>Add</span>
@@ -791,8 +836,9 @@ export default function SmartSuggestionsPage() {
                               <button
                                 type="button"
                                 onClick={() => updateComboQty(p.id, qty + 1)}
+                                disabled={qty >= activeQty}
                                 aria-label={`Increase ${p.name}`}
-                                className="px-2 py-1 text-accent-olive hover:bg-accent-sage-soft/50"
+                                className="px-2 py-1 text-accent-olive hover:bg-accent-sage-soft/50 disabled:opacity-40"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -856,6 +902,7 @@ export default function SmartSuggestionsPage() {
                       <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                         {selectedComboProducts.map(({ prod, quantity }) => {
                           const unitPrice = prod.batches[0]?.sellingPrice ?? 0;
+                          const maxQty = activeStockMap.get(prod.id) ?? 0;
                           return (
                             <div
                               key={prod.id}
@@ -893,7 +940,8 @@ export default function SmartSuggestionsPage() {
                                   <button
                                     type="button"
                                     onClick={() => updateComboQty(prod.id, quantity + 1)}
-                                    className="p-1 text-ink-secondary hover:text-ink-primary"
+                                    disabled={quantity >= maxQty}
+                                    className="p-1 text-ink-secondary hover:text-ink-primary disabled:opacity-40"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>

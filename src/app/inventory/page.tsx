@@ -13,11 +13,12 @@ import {
   Trash2,
   RotateCcw,
   ImagePlus,
-  ClipboardList,
   Layers,
   Clock,
   AlertTriangle,
   Boxes,
+  Filter,
+  Tag,
 } from "lucide-react";
 import QRCode from "qrcode";
 import { ProductWithBatches, InventoryBatch } from "@/types/retail";
@@ -25,7 +26,6 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 import { InventoryOrdersSection } from "@/components/InventoryOrdersSection";
-import { ActionMenu, ActionMenuItem } from "@/components/ui/ActionMenu";
 import { ReservationDetailsModal } from "@/components/ReservationDetailsModal";
 import { AddProductModal } from "@/components/AddProductModal";
 
@@ -434,40 +434,6 @@ export default function InventoryPage() {
     setQrPreview({ batch, productName, dataUrl });
   };
 
-  const productMenuItems = (prod: ProductWithBatches): ActionMenuItem[] => [
-    {
-      label: "Edit product & price",
-      icon: Edit3,
-      onClick: () => openEditModal(prod),
-      hidden: showDeleted,
-    },
-    {
-      label: "Inspect batches & QR",
-      icon: Layers,
-      hint: String(prod.batches.length),
-      onClick: () => setSelectedId(prod.id),
-    },
-    {
-      label: "Reservation details",
-      icon: ClipboardList,
-      hint: prod.activeReservations ? String(prod.activeReservations) : undefined,
-      onClick: () => setReservationProduct(prod),
-      hidden: !prod.activeReservations,
-    },
-    {
-      label: showDeleted ? "Restore product" : prod.isArchived ? "Unarchive" : "Archive",
-      icon: showDeleted ? RotateCcw : Archive,
-      onClick: () => (showDeleted ? handleRestoreDeleted(prod) : handleToggleArchive(prod)),
-      separator: true,
-    },
-    {
-      label: showDeleted ? "Delete permanently" : "Delete",
-      icon: Trash2,
-      danger: true,
-      onClick: () => setDeletingProduct(prod),
-    },
-  ];
-
   return (
     <div className="space-y-5">
       {/* Header + Action Buttons */}
@@ -662,57 +628,65 @@ export default function InventoryPage() {
               </div>
             </div>
 
-            {/* Stock View & Expiry Filter Pills */}
-            {!showDeleted && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-                <div className="flex flex-wrap gap-1.5">
-                  {STOCK_VIEWS.map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => {
-                        setShowDeleted(false);
-                        setShowArchived(v.id === "archived");
-                        setStockView(v.id);
-                      }}
-                      className={`retail-pill ${
-                        stockView === v.id ? "retail-pill-active" : "retail-pill-idle"
-                      }`}
-                    >
-                      {v.label}
-                    </button>
-                  ))}
+            {/* Two Separate Filter Dropdowns (Stock View & Category) + Expiry Dropdown */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {!showDeleted && (
+                <div className="relative">
+                  <Filter className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={stockView}
+                    onChange={(e) => {
+                      const next = e.target.value as StockView;
+                      setShowDeleted(false);
+                      setShowArchived(next === "archived");
+                      setStockView(next);
+                    }}
+                    aria-label="Filter by stock status"
+                    className="retail-input retail-select py-2 pl-9 text-xs font-medium bg-bg-main/60 hover:bg-white"
+                  >
+                    {STOCK_VIEWS.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        Status: {v.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              )}
 
+              <div className="relative">
+                <Tag className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
-                  value={expiryFilter}
-                  onChange={(e) => setExpiryFilter(e.target.value)}
-                  aria-label="Filter by expiry or stock"
-                  className="retail-input py-1.5 px-3 text-xs w-full sm:w-auto sm:min-w-[140px]"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  aria-label="Filter by category"
+                  className="retail-input retail-select py-2 pl-9 text-xs font-medium bg-bg-main/60 hover:bg-white"
                 >
-                  {EXPIRY_FILTERS.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.label}
+                  <option value="All">Category: All</option>
+                  {CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
                     </option>
                   ))}
                 </select>
               </div>
-            )}
 
-            {/* Category Filter Pills */}
-            <div className="flex flex-wrap gap-1.5">
-              {["All", ...CATEGORIES].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`retail-pill ${
-                    categoryFilter === cat ? "retail-pill-active" : "retail-pill-idle"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
+              {!showDeleted && (
+                <div className="relative">
+                  <Clock className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={expiryFilter}
+                    onChange={(e) => setExpiryFilter(e.target.value)}
+                    aria-label="Filter by expiry or stock"
+                    className="retail-input retail-select py-2 pl-9 text-xs font-medium bg-bg-main/60 hover:bg-white"
+                  >
+                    {EXPIRY_FILTERS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        Expiry: {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Product Card Grid */}
@@ -787,20 +761,9 @@ export default function InventoryPage() {
                           size="md"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-1">
-                            <p className="text-sm font-semibold text-ink-primary truncate">
-                              {prod.name}
-                            </p>
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="shrink-0 -mr-1 -mt-1"
-                            >
-                              <ActionMenu
-                                label={`Actions for ${prod.name}`}
-                                items={productMenuItems(prod)}
-                              />
-                            </div>
-                          </div>
+                          <p className="text-sm font-semibold text-ink-primary truncate">
+                            {prod.name}
+                          </p>
                           <p className="text-[11px] text-ink-secondary truncate">
                             {prod.brand ? `${prod.brand} · ` : ""}
                             {prod.category}
