@@ -222,7 +222,7 @@ export default function QrScannerPage() {
         const qrDataUrl = await QRCode.toDataURL(json.batch.qrCodePayload, {
           width: 260,
           margin: 2,
-          color: { dark: "#292B27", light: "#FFFFFF" },
+          color: { dark: "#162420", light: "#FFFFFF" },
         });
         setSavedQrUrl(qrDataUrl);
         setSavedBatchLabel(`${json.product.name} · Batch ${json.batch.batchNumber}`);

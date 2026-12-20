@@ -520,8 +520,8 @@ export default function VoiceEntryPage() {
 
       {/* Pop-up Modal when MFD or Expiry Date is missing */}
       {missingDatesModal && (
-        <div className="fixed inset-0 z-50 bg-ink-primary/35 flex items-center justify-center p-4">
-          <div className="bg-white border border-border-warm rounded-xl w-full max-w-md p-5 sm:p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
+          <div className="bg-bg-card border border-border-strong rounded-xl shadow-elevated w-full max-w-md p-5 sm:p-6 space-y-4 animate-modal-in">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-lg bg-status-warning-bg text-status-warning flex items-center justify-center shrink-0">
