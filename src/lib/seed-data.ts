@@ -65,16 +65,19 @@ function makeBatch(params: {
 }
 
 /**
- * Clean 20-item retail seed dataset covering all 8 categories and every test case:
+ * Clean 23-item non-medical retail seed dataset covering grocery & general store categories
+ * and all test cases:
  * - Categories: Biscuits & Snacks, Dairy & Bakery, Staples, Beverages, Personal Care,
- *   Household, Medicines, Other
+ *   Household, Other
  * - States: Active/In Stock, Low Stock, Out of Stock, Expiring Soon (1–3d, 4–7d, 8–15d, 16–30d),
- *   Expired (both standalone expired product & mixed expired + active multi-batch),
- *   Archived, Soft-Deleted, Discounted, Multi-batch (FEFO), Fast-moving & Slow-moving.
+ *   Expired (standalone expired product & mixed expired + active multi-batch),
+ *   Archived, Discounted, Multi-batch (FEFO), Fast-moving & Slow-moving.
+ * - Images: Dedicated local generated photos (/images/products/*) and matched Wikimedia Commons
+ *   product photography for every item.
  */
 export function createSeedDatabase(): RetailDatabase {
   const products: Product[] = [
-    // --- Biscuits & Snacks (3) ---
+    // --- Biscuits & Snacks (4) ---
     {
       id: "prod_01",
       name: "Good Day Butter Biscuits",
@@ -82,7 +85,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Biscuits & Snacks",
       unit: "packets",
       lowStockThreshold: 12,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Good_day_biscuits.jpg?width=400",
       barcode: "8901063012349",
       isArchived: false,
       createdAt: addDaysTimestamp(-45),
@@ -95,7 +98,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Biscuits & Snacks",
       unit: "packets",
       lowStockThreshold: 15,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Parle-G_Biscuit.jpg?width=400",
       barcode: "8901719101014",
       isArchived: false,
       createdAt: addDaysTimestamp(-40),
@@ -108,14 +111,27 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Biscuits & Snacks",
       unit: "packets",
       lowStockThreshold: 10,
-      imageUrl: "",
+      imageUrl: "/images/products/lays-chips.jpg",
       barcode: "8901491101844",
       isArchived: false,
       createdAt: addDaysTimestamp(-30),
       updatedAt: addDaysTimestamp(-3),
     },
+    {
+      id: "prod_17",
+      name: "Maggi 2-Minute Masala Noodles",
+      brand: "Nestle",
+      category: "Biscuits & Snacks",
+      unit: "packets",
+      lowStockThreshold: 12,
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Instant_noodles.jpg?width=400",
+      barcode: "8901058851236",
+      isArchived: false,
+      createdAt: addDaysTimestamp(-38),
+      updatedAt: addDaysTimestamp(-1),
+    },
 
-    // --- Dairy & Bakery (3) ---
+    // --- Dairy & Bakery (4) ---
     {
       id: "prod_04",
       name: "Toned Fresh Milk 500ml",
@@ -123,7 +139,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Dairy & Bakery",
       unit: "packets",
       lowStockThreshold: 15,
-      imageUrl: "",
+      imageUrl: "/images/products/toned-milk.jpg",
       barcode: "8901425001122",
       isArchived: false,
       createdAt: addDaysTimestamp(-20),
@@ -136,7 +152,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Dairy & Bakery",
       unit: "packs",
       lowStockThreshold: 10,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Hand-made_butter.jpg?width=400",
       barcode: "8901262010016",
       isArchived: false,
       createdAt: addDaysTimestamp(-28),
@@ -149,14 +165,27 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Dairy & Bakery",
       unit: "loaves",
       lowStockThreshold: 6,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Whole_wheat_bread.jpg?width=400",
       barcode: "8901491100231",
       isArchived: false,
       createdAt: addDaysTimestamp(-12),
       updatedAt: addDaysTimestamp(0),
     },
+    {
+      id: "prod_18",
+      name: "Fresh Malai Paneer 200g",
+      brand: "Milky Mist",
+      category: "Dairy & Bakery",
+      unit: "packs",
+      lowStockThreshold: 8,
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Homemade_Paneer_cut_into_pieces_for_cooking_Cheese_Fromage_India.jpg?width=400",
+      barcode: "8906010320045",
+      isArchived: false,
+      createdAt: addDaysTimestamp(-10),
+      updatedAt: addDaysTimestamp(-1),
+    },
 
-    // --- Staples (3) ---
+    // --- Staples (4) ---
     {
       id: "prod_07",
       name: "Aashirvaad Whole Wheat Atta 5kg",
@@ -164,7 +193,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Staples",
       unit: "bags",
       lowStockThreshold: 8,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Atta_flour.jpg?width=400",
       barcode: "8901725113452",
       isArchived: false,
       createdAt: addDaysTimestamp(-60),
@@ -177,7 +206,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Staples",
       unit: "pouches",
       lowStockThreshold: 10,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Bottle_1_liter_Sunflower_refined_oil.jpg?width=400",
       barcode: "8906007280123",
       isArchived: false,
       createdAt: addDaysTimestamp(-50),
@@ -190,11 +219,24 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Staples",
       unit: "packets",
       lowStockThreshold: 8,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Toor_dal.jpg?width=400",
       barcode: "8904043901234",
       isArchived: false,
       createdAt: addDaysTimestamp(-35),
       updatedAt: addDaysTimestamp(-1),
+    },
+    {
+      id: "prod_21",
+      name: "India Gate Classic Basmati Rice 1kg",
+      brand: "KRBL",
+      category: "Staples",
+      unit: "bags",
+      lowStockThreshold: 8,
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Raw_Basmati_Rice.jpg?width=400",
+      barcode: "8901537011234",
+      isArchived: false,
+      createdAt: addDaysTimestamp(-42),
+      updatedAt: addDaysTimestamp(-2),
     },
 
     // --- Beverages (3) ---
@@ -205,7 +247,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Beverages",
       unit: "packs",
       lowStockThreshold: 8,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Black_tea.jpg?width=400",
       barcode: "8901052002344",
       isArchived: false,
       createdAt: addDaysTimestamp(-45),
@@ -218,7 +260,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Beverages",
       unit: "jars",
       lowStockThreshold: 6,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Instant_Coffee_In_a_Glass_Jar.jpg?width=400",
       barcode: "8901058852349",
       isArchived: false,
       createdAt: addDaysTimestamp(-32),
@@ -231,14 +273,14 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Beverages",
       unit: "packs",
       lowStockThreshold: 8,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Glass_of_Mango_Juice.jpg?width=400",
       barcode: "8901207032145",
       isArchived: false,
       createdAt: addDaysTimestamp(-25),
       updatedAt: addDaysTimestamp(-1),
     },
 
-    // --- Personal Care (2) ---
+    // --- Personal Care (3) ---
     {
       id: "prod_13",
       name: "Dove Cream Beauty Bathing Bar",
@@ -246,7 +288,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Personal Care",
       unit: "pieces",
       lowStockThreshold: 10,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Dove_IIII.jpg?width=400",
       barcode: "8901030712345",
       isArchived: false,
       createdAt: addDaysTimestamp(-42),
@@ -259,11 +301,24 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Personal Care",
       unit: "tubes",
       lowStockThreshold: 10,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Toothpasteonbrush.jpg?width=400",
       barcode: "8901314010123",
       isArchived: false,
       createdAt: addDaysTimestamp(-38),
       updatedAt: addDaysTimestamp(-5),
+    },
+    {
+      id: "prod_22",
+      name: "Clinic Plus Strong & Long Shampoo 175ml",
+      brand: "HUL",
+      category: "Personal Care",
+      unit: "bottles",
+      lowStockThreshold: 6,
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Green_shampoo_bottle.jpg?width=400",
+      barcode: "8901030845672",
+      isArchived: false,
+      createdAt: addDaysTimestamp(-34),
+      updatedAt: addDaysTimestamp(-3),
     },
 
     // --- Household (2) ---
@@ -274,7 +329,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Household",
       unit: "bottles",
       lowStockThreshold: 8,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Palmolive_antibacterial_dish_liquid.jpg?width=400",
       barcode: "8901030690124",
       isArchived: false,
       createdAt: addDaysTimestamp(-55),
@@ -287,42 +342,14 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Household",
       unit: "packets",
       lowStockThreshold: 6,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Detergent_powder_with_laundry_enzymes.jpg?width=400",
       barcode: "8901030789123",
       isArchived: false,
       createdAt: addDaysTimestamp(-48),
       updatedAt: addDaysTimestamp(-4),
     },
 
-    // --- Medicines (2) ---
-    {
-      id: "prod_17",
-      name: "Dolo 650mg Tablets (Strip of 15)",
-      brand: "Micro Labs",
-      category: "Medicines",
-      unit: "strips",
-      lowStockThreshold: 12,
-      imageUrl: "",
-      barcode: "8906001234567",
-      isArchived: false,
-      createdAt: addDaysTimestamp(-40),
-      updatedAt: addDaysTimestamp(-1),
-    },
-    {
-      id: "prod_18",
-      name: "ORS Hydration Powder Sachet 21.8g",
-      brand: "Electral",
-      category: "Medicines",
-      unit: "sachets",
-      lowStockThreshold: 15,
-      imageUrl: "",
-      barcode: "8906007654321",
-      isArchived: false,
-      createdAt: addDaysTimestamp(-50),
-      updatedAt: addDaysTimestamp(-2),
-    },
-
-    // --- Other (2) ---
+    // --- Other (3) ---
     {
       id: "prod_19",
       name: "Eveready AA Carbon Zinc Batteries (4pk)",
@@ -330,7 +357,7 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Other",
       unit: "packs",
       lowStockThreshold: 8,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/AA_battery_(shaded).svg?width=400",
       barcode: "8901526101234",
       isArchived: false,
       createdAt: addDaysTimestamp(-35),
@@ -343,11 +370,24 @@ export function createSeedDatabase(): RetailDatabase {
       category: "Other",
       unit: "boxes",
       lowStockThreshold: 5,
-      imageUrl: "",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Diya_oil_lamp.jpg?width=400",
       barcode: "8909999000201",
       isArchived: true, // Test case: Manually archived product
       createdAt: addDaysTimestamp(-65),
       updatedAt: addDaysTimestamp(-10),
+    },
+    {
+      id: "prod_23",
+      name: "Kissan Fresh Tomato Ketchup 500g",
+      brand: "HUL",
+      category: "Other",
+      unit: "bottles",
+      lowStockThreshold: 6,
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Heinz-tomato-kethup-bottle.jpg?width=400",
+      barcode: "8901030912341",
+      isArchived: false,
+      createdAt: addDaysTimestamp(-28),
+      updatedAt: addDaysTimestamp(-2),
     },
   ];
 
@@ -395,7 +435,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -20,
     }),
 
-    // prod_03: Only Expired batch (tests standalone Expired product view)
+    // prod_03: Expired-only batch (tests Expired view)
     makeBatch({
       id: "batch_03a",
       productId: "prod_03",
@@ -410,7 +450,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -30,
     }),
 
-    // prod_04: Critical expiry (1 day left), active dairy
+    // prod_04: Critical expiry (1 day left)
     makeBatch({
       id: "batch_04a",
       productId: "prod_04",
@@ -440,7 +480,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -15,
     }),
 
-    // prod_06: Mixed Expired + Active Multi-batch (4 expired, 10 fresh expiring in 3d)
+    // prod_06: Mixed Expired + Active Multi-batch
     makeBatch({
       id: "batch_06a",
       productId: "prod_06",
@@ -483,7 +523,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -28,
     }),
 
-    // prod_08: Low stock (5 <= 10), healthy expiry
+    // prod_08: Low stock (5 <= 10)
     makeBatch({
       id: "batch_08a",
       productId: "prod_08",
@@ -558,7 +598,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -25,
     }),
 
-    // prod_13: Low stock (6 <= 10), long expiry
+    // prod_13: Low stock (6 <= 10)
     makeBatch({
       id: "batch_13a",
       productId: "prod_13",
@@ -588,7 +628,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -30,
     }),
 
-    // prod_15: Active household gel, expiring within 30 days (26 days left)
+    // prod_15: Expiring within 30 days (26 days left)
     makeBatch({
       id: "batch_15a",
       productId: "prod_15",
@@ -603,7 +643,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -35,
     }),
 
-    // prod_16: Low stock (4 <= 6), active household
+    // prod_16: Low stock (4 <= 6)
     makeBatch({
       id: "batch_16a",
       productId: "prod_16",
@@ -618,37 +658,37 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -28,
     }),
 
-    // prod_17: Medicine — active with long expiry
+    // prod_17: Maggi 2-Minute Masala Noodles — fast-moving active
     makeBatch({
       id: "batch_17a",
       productId: "prod_17",
-      batchNumber: "DOLO-650-M",
-      quantity: 35,
-      initialQuantity: 50,
-      purchasePrice: 22,
-      sellingPrice: 32,
-      mrp: 34,
-      mfdOffsetDays: -60,
-      expOffsetDays: 320,
-      createdOffsetDays: -32,
+      batchNumber: "MAG-70-N1",
+      quantity: 45,
+      initialQuantity: 60,
+      purchasePrice: 11,
+      sellingPrice: 14,
+      mrp: 15,
+      mfdOffsetDays: -25,
+      expOffsetDays: 160,
+      createdOffsetDays: -20,
     }),
 
-    // prod_18: Medicine — expiring soon (5 days left) & slow-moving
+    // prod_18: Fresh Malai Paneer 200g — expiring soon (5 days left)
     makeBatch({
       id: "batch_18a",
       productId: "prod_18",
-      batchNumber: "ORS-EL-08",
-      quantity: 20,
-      initialQuantity: 24,
-      purchasePrice: 16,
-      sellingPrice: 22,
-      mrp: 22,
-      mfdOffsetDays: -170,
+      batchNumber: "MM-PNR-05",
+      quantity: 12,
+      initialQuantity: 18,
+      purchasePrice: 74,
+      sellingPrice: 92,
+      mrp: 95,
+      mfdOffsetDays: -5,
       expOffsetDays: 5,
-      createdOffsetDays: -40,
+      createdOffsetDays: -5,
     }),
 
-    // prod_19: Other — active healthy batteries
+    // prod_19: Eveready AA Batteries — active healthy
     makeBatch({
       id: "batch_19a",
       productId: "prod_19",
@@ -663,7 +703,7 @@ export function createSeedDatabase(): RetailDatabase {
       createdOffsetDays: -24,
     }),
 
-    // prod_20: Other — archived festive item (expired 10 days ago)
+    // prod_20: Festive Wax Diyas — archived & expired
     makeBatch({
       id: "batch_20a",
       productId: "prod_20",
@@ -676,6 +716,51 @@ export function createSeedDatabase(): RetailDatabase {
       mfdOffsetDays: -100,
       expOffsetDays: -10,
       createdOffsetDays: -60,
+    }),
+
+    // prod_21: India Gate Classic Basmati Rice 1kg — active healthy
+    makeBatch({
+      id: "batch_21a",
+      productId: "prod_21",
+      batchNumber: "IG-BAS-1K",
+      quantity: 24,
+      initialQuantity: 30,
+      purchasePrice: 128,
+      sellingPrice: 158,
+      mrp: 165,
+      mfdOffsetDays: -40,
+      expOffsetDays: 290,
+      createdOffsetDays: -22,
+    }),
+
+    // prod_22: Clinic Plus Shampoo 175ml — low stock (5 <= 6)
+    makeBatch({
+      id: "batch_22a",
+      productId: "prod_22",
+      batchNumber: "CP-SHP-175",
+      quantity: 5,
+      initialQuantity: 18,
+      purchasePrice: 88,
+      sellingPrice: 108,
+      mrp: 115,
+      mfdOffsetDays: -70,
+      expOffsetDays: 310,
+      createdOffsetDays: -30,
+    }),
+
+    // prod_23: Kissan Tomato Ketchup 500g — active discounted
+    makeBatch({
+      id: "batch_23a",
+      productId: "prod_23",
+      batchNumber: "KSN-KTC-500",
+      quantity: 16,
+      initialQuantity: 24,
+      purchasePrice: 84,
+      sellingPrice: 105,
+      mrp: 115,
+      mfdOffsetDays: -55,
+      expOffsetDays: 195,
+      createdOffsetDays: -28,
     }),
   ];
 
@@ -716,13 +801,13 @@ export function createSeedDatabase(): RetailDatabase {
     {
       id: "mov_04",
       productId: "prod_17",
-      productName: "Dolo 650mg Tablets (Strip of 15)",
+      productName: "Maggi 2-Minute Masala Noodles",
       batchId: "batch_17a",
-      batchNumber: "DOLO-650-M",
+      batchNumber: "MAG-70-N1",
       movementType: "IN_VOICE",
-      quantityChange: 50,
+      quantityChange: 60,
       reason: "Added via Voice Entry",
-      createdAt: addDaysTimestamp(-32),
+      createdAt: addDaysTimestamp(-20),
     },
     {
       id: "mov_05",
@@ -775,8 +860,8 @@ export function createSeedDatabase(): RetailDatabase {
     {
       id: "sale_02",
       saleDate: addDaysTimestamp(-1),
-      totalAmount: 654,
-      totalDiscount: 24,
+      totalAmount: 666,
+      totalDiscount: 34,
       paymentMethod: "Cash",
       source: "manual",
       items: [
@@ -807,14 +892,14 @@ export function createSeedDatabase(): RetailDatabase {
         {
           id: "si_05",
           productId: "prod_17",
-          productName: "Dolo 650mg Tablets (Strip of 15)",
+          productName: "Maggi 2-Minute Masala Noodles",
           batchId: "batch_17a",
-          batchNumber: "DOLO-650-M",
-          quantity: 4,
-          unitPrice: 32,
-          purchasePrice: 22,
-          discountAmount: 0,
-          lineTotal: 128,
+          batchNumber: "MAG-70-N1",
+          quantity: 10,
+          unitPrice: 14,
+          purchasePrice: 11,
+          discountAmount: 10,
+          lineTotal: 140,
         },
         {
           id: "si_06",

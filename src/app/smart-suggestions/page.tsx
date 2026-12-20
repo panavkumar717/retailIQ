@@ -17,6 +17,7 @@ import {
   Percent,
   Minus,
   PackageCheck,
+  RefreshCw,
 } from "lucide-react";
 import {
   ComboOffer,
@@ -42,6 +43,8 @@ export default function SmartSuggestionsPage() {
   const [products, setProducts] = useState<ProductWithBatches[]>([]);
   const [combos, setCombos] = useState<ComboOffer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [aiPowered, setAiPowered] = useState(false);
+  const [refreshingAi, setRefreshingAi] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("clearance");
   const [search, setSearch] = useState("");
@@ -82,12 +85,34 @@ export default function SmartSuggestionsPage() {
       const comboJson = await comboRes.json();
 
       setSuggestions(sugJson.suggestions || []);
+      setAiPowered(Boolean(sugJson.aiPowered));
       setProducts(prodJson.products || []);
       setCombos(comboJson.combos || []);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const refreshAiPricing = async () => {
+    setRefreshingAi(true);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/suggestions?refresh=true");
+      const json = await res.json();
+      setSuggestions(json.suggestions || []);
+      setAiPowered(Boolean(json.aiPowered));
+      setNotice(
+        json.aiPowered
+          ? "AI recalculated clearance discounts based on expiry urgency and stock velocity."
+          : json.message || "Updated using dynamic urgency-based pricing tiers."
+      );
+    } catch {
+      setErrorMsg("Could not refresh AI suggestions.");
+    } finally {
+      setRefreshingAi(false);
+    }
+  };
 
   useEffect(() => {
     loadAll();
@@ -536,15 +561,29 @@ export default function SmartSuggestionsPage() {
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-ink-secondary absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search product or batch..."
-                className="retail-input pl-9 py-2 text-xs w-full"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-60">
+                <Search className="w-4 h-4 text-ink-secondary absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search product or batch..."
+                  className="retail-input pl-9 py-2 text-xs w-full"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={refreshAiPricing}
+                disabled={refreshingAi || loading}
+                className="retail-btn-secondary py-2 px-3 text-xs shrink-0"
+                title={aiPowered ? "Recalculate with Gemini AI" : "Run AI Pricing"}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshingAi ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">
+                  {refreshingAi ? "Thinking..." : aiPowered ? "Refresh AI" : "Run AI"}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -590,7 +629,12 @@ export default function SmartSuggestionsPage() {
                     className="rounded-xl border border-border-warm bg-bg-main/50 hover:bg-white hover:border-accent-sage hover:shadow-card transition-all duration-200 hover:-translate-y-0.5 p-4 flex flex-col justify-between gap-3.5"
                   >
                     <div className="flex items-start gap-3">
-                      <ProductThumbnail name={s.productName} category="" size="md" />
+                      <ProductThumbnail
+                        name={s.productName}
+                        category=""
+                        imageUrl={s.imageUrl}
+                        size="md"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-sm font-semibold text-ink-primary truncate">
@@ -607,9 +651,17 @@ export default function SmartSuggestionsPage() {
                             {s.daysRemaining}d left
                           </span>
                         </div>
-                        <p className="text-[11px] text-ink-secondary mt-0.5">
-                          Batch <span className="font-mono">{s.batchNumber}</span> ·{" "}
-                          {s.availableQuantity} left
+                        <p className="text-[11px] text-ink-secondary mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>
+                            Batch <span className="font-mono">{s.batchNumber}</span> ·{" "}
+                            {s.availableQuantity} left
+                          </span>
+                          {s.aiGenerated && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-accent-sage-soft text-accent-olive text-[9px] font-semibold uppercase tracking-wide">
+                              <Sparkles className="w-2.5 h-2.5" />
+                              AI
+                            </span>
+                          )}
                         </p>
                       </div>
                     </div>
