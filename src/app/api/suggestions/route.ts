@@ -19,45 +19,64 @@ function buildSnapshotSignature(items: DiscountRecommendation[]): string {
   return items
     .map(
       (i) =>
-        `${i.batchId}:${i.availableQuantity}:${i.daysRemaining}:${i.mrp}:${i.purchasePrice}:${i.avgDailySales}`
+        `${i.batchId}:${i.expiryDate}:${i.availableQuantity}:${i.daysRemaining}:${i.mrp}:${i.sellingPrice}:${i.purchasePrice}:${i.avgDailySales}`
     )
     .join("|");
+}
+
+// Non-overlapping ranges keep urgency levels distinct while leaving the
+// final discount within each range to Gemini.
+function clearanceRange(days: number): [number, number] {
+  if (days <= 1) return [30, 55];
+  if (days <= 3) return [23, 29];
+  if (days <= 7) return [15, 22];
+  if (days <= 14) return [9, 14];
+  return [3, 8];
 }
 
 function buildAiPricingPrompt(items: DiscountRecommendation[]): string {
   const payload = items.map((i) => ({
     batchId: i.batchId,
     productName: i.productName,
+    expiryDate: i.expiryDate,
     daysRemaining: i.daysRemaining,
     availableQuantity: i.availableQuantity,
     purchasePrice: i.purchasePrice,
     mrp: i.mrp,
     currentSellingPrice: i.sellingPrice,
     avgDailySales: i.avgDailySales,
+    allowedDiscountPercent: clearanceRange(i.daysRemaining),
   }));
 
   return `You are a retail pricing strategist for an Indian kirana store.
-Analyze the following near-expiry batches and decide an optimal clearance discount percentage for EACH batch.
+Choose a clearance discount for each batch using its expiry urgency, stock level, sales velocity and margin.
 
-Rules:
-1. Items very close to expiry (1–3 days) MUST receive noticeably steeper discounts (typically 22%–45%) than items farther from expiry (4–7 days: ~14%–22%, 8–14 days: ~9%–14%, 15–30 days: ~4%–8%).
-2. Consider availableQuantity vs avgDailySales (higher unsold surplus warrants a slightly steeper discount) and purchasePrice vs mrp (protect margin when expiry is still far away; allow deeper clearance when expiry is 1–2 days away to recover cash).
-3. Give each batch a distinct, well-justified percentage (integer between 3 and 55). Do NOT give the same flat percentage to batches with different expiry urgencies.
-4. Write one concise, practical sentence in "reason" (max 120 characters) explaining why that discount was chosen.
-
-Return ONLY valid JSON matching this schema:
-{
-  "decisions": [
-    {
-      "batchId": string,
-      "discountPercent": number,
-      "reason": string
-    }
-  ]
-}
+Use the allowedDiscountPercent range supplied for each batch. These ranges are
+0–1 days: 30–55%, 2–3 days: 23–29%, 4–7 days: 15–22%,
+8–14 days: 9–14%, 15–30 days: 3–8%.
+Discounts are percentages off MRP (or current selling price if MRP is unavailable).
+Within the range, choose a deeper discount when stock is unlikely to sell
+before expiry. Prefer a lower discount when sales are strong and preserve
+purchase cost where practical. If a price falls below cost, mention that
+in the reason so the store owner can review it. Never recommend selling
+expired stock. Give one integer percentage and a concise reason per batch.
+Return only JSON in this format
+{"decisions":[{"batchId":"...","discountPercent":0,"reason":"..."}]}.
 
 Batches:
 ${JSON.stringify(payload)}`;
+}
+
+function clearanceFailureMessage(status: number): string {
+  const detail =
+    status === 429 ? "Gemini clearance quota was reached. Check the project's quota or retry later."
+    : status === 401 || status === 403 ? "Gemini rejected the clearance key or project access. Check GEMINI_CLEARANCE_API_KEY and its project."
+    : status === 404 ? "The configured Gemini models are unavailable for this project."
+    : status === 400 ? "Gemini rejected the clearance request."
+    : status === 502 ? "The app could not reach Gemini or read its response."
+    : status === 503 ? "Gemini is temporarily busy. Retry later."
+    : `Gemini clearance failed (HTTP ${status}).`;
+  return `${detail} Urgency-based estimates are shown for now.`;
 }
 
 export async function GET(request: NextRequest) {
@@ -70,7 +89,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ suggestions: [], aiPowered: false });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_CLEARANCE_API_KEY?.trim();
     const signature = buildSnapshotSignature(baseSuggestions);
 
     if (
@@ -91,14 +110,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         suggestions: baseSuggestions,
         aiPowered: false,
-        message: "GEMINI_API_KEY not configured; using dynamic urgency-based tiers.",
+        message: "Set GEMINI_CLEARANCE_API_KEY to enable Gemini clearance decisions. Urgency-based estimates are shown for now.",
       });
     }
 
     const aiResult = await callGeminiJson(
       apiKey,
       [{ text: buildAiPricingPrompt(baseSuggestions) }],
-      0.2
+      0.2,
+      [
+        { name: "gemini-3.5-flash-lite" },
+        { name: "gemini-3.8-flash" },
+      ]
     );
 
     if (!aiResult.ok) {
@@ -106,7 +129,8 @@ export async function GET(request: NextRequest) {
         suggestions: baseSuggestions,
         aiPowered: false,
         fallbackUsed: true,
-        message: "Gemini was unavailable; using dynamic urgency-based pricing tiers.",
+        message: clearanceFailureMessage(aiResult.status),
+        status: aiResult.status,
       });
     }
 
@@ -123,16 +147,21 @@ export async function GET(request: NextRequest) {
       { discountPercent: number; reason?: string }
     >();
 
+    const batchesById = new Map(baseSuggestions.map((item) => [item.batchId, item]));
     if (Array.isArray(parsed.decisions)) {
       for (const d of parsed.decisions) {
         if (!d?.batchId || typeof d.discountPercent !== "number") continue;
         if (!Number.isFinite(d.discountPercent)) continue;
-        const clamped = Math.min(60, Math.max(2, Math.round(d.discountPercent)));
+        const batch = batchesById.get(d.batchId);
+        if (!batch) continue;
+        const [min, max] = clearanceRange(batch.daysRemaining);
+        const discount = Math.round(d.discountPercent);
+        if (discount < min || discount > max) continue;
         decisionMap.set(d.batchId, {
-          discountPercent: clamped,
+          discountPercent: discount,
           reason:
             typeof d.reason === "string" && d.reason.trim()
-              ? d.reason.trim()
+              ? d.reason.trim().slice(0, 240)
               : undefined,
         });
       }
@@ -181,6 +210,11 @@ export async function GET(request: NextRequest) {
       suggestions: merged,
       aiPowered: anyAiApplied,
       model: aiResult.model,
+      ...(decisionMap.size < baseSuggestions.length
+        ? { message: anyAiApplied
+          ? "Some batches use urgency-based estimates because Gemini returned no usable decision for them."
+          : "Gemini returned no usable decisions. Urgency-based estimates are shown." }
+        : {}),
     });
   } catch (error) {
     console.error("GET /api/suggestions error:", error);

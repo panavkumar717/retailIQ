@@ -138,6 +138,8 @@ export default function PromotionsPage() {
   const [productSearch, setProductSearch] = useState("");
 
   const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
+  const [aiPosterUrl, setAiPosterUrl] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<"template" | "ai">("template");
   const [posterDataUrl, setPosterDataUrl] = useState<string>("");
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -405,6 +407,29 @@ export default function PromotionsPage() {
     }
   }, [shop, bgImageUrl, renderCanvasPoster]);
 
+  const downloadPosterPng = async (url: string, filename: string) => {
+    try {
+      const image = new Image();
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("Poster could not be loaded"));
+        image.src = url;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Canvas unavailable");
+      context.drawImage(image, 0, 0);
+      const link = document.createElement("a");
+      link.href = canvas.toDataURL("image/png");
+      link.download = filename;
+      link.click();
+    } catch {
+      setNotice({ type: "error", text: "Could not download the poster as PNG. Please generate it again." });
+    }
+  };
+
   const handleGeneratePoster = async () => {
     if (selectedItems.length === 0) {
       setNotice({ type: "error", text: "Select at least one product to generate a poster." });
@@ -413,23 +438,51 @@ export default function PromotionsPage() {
     setGenerating(true);
     setNotice(null);
     try {
+      const activeFest =
+        festival === "Custom Event" && customFestival.trim()
+          ? customFestival.trim()
+          : festival;
       const res = await fetch("/api/promotions/generate-poster", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          festival: festival === "Custom Event" ? customFestival || "Festival" : festival,
-          styleNote: title,
+          mode: "full",
+          festival: activeFest,
+          title: title.trim(),
+          message: message.trim(),
+          startDate,
+          endDate,
+          shopName: shop?.name,
+          shopAddress: shop?.address,
+          shopPhone: shop?.phone,
+          theme: posterTheme,
+          products: selectedItems,
         }),
       });
       const json = await res.json();
-      if (json.backgroundUrl) {
+      if (json.posterUrl) {
+        setAiPosterUrl(json.posterUrl);
+        setPreviewMode("ai");
+        if (json.source === "local") {
+          console.info(json.message);
+        } else {
+          setNotice({
+            type: "success",
+            text: json.usedDedicatedKey
+              ? `Full AI poster designed for ${activeFest} using GEMINI_POSTER_API_KEY.`
+              : `Full AI poster designed for ${activeFest} with Gemini.`,
+          });
+        }
+      } else if (json.backgroundUrl) {
         setBgImageUrl(json.backgroundUrl);
+        setPreviewMode("template");
         await renderCanvasPoster(json.backgroundUrl);
         setNotice({
           type: "success",
           text: "Poster background generated and verified store prices applied.",
         });
       } else {
+        setPreviewMode("template");
         await renderCanvasPoster(null);
         setNotice({
           type: "info",
@@ -581,6 +634,9 @@ export default function PromotionsPage() {
   };
 
   const selectedCount = Object.keys(selectedMap).length;
+
+  const activePosterUrl =
+    previewMode === "ai" && aiPosterUrl ? aiPosterUrl : posterDataUrl;
 
   return (
     <div className="space-y-5">
@@ -928,7 +984,10 @@ export default function PromotionsPage() {
                       const isBelowCost =
                         isSelected && purchasePrice > 0 && discountedRate < purchasePrice;
 
-                      return (
+                      const activePosterUrl =
+    previewMode === "ai" && aiPosterUrl ? aiPosterUrl : posterDataUrl;
+
+  return (
                         <div
                           key={p.id}
                           className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 ${
@@ -1065,7 +1124,10 @@ export default function PromotionsPage() {
                     {(Object.keys(POSTER_THEMES) as PosterThemeKey[]).map((key) => {
                       const t = POSTER_THEMES[key];
                       const active = posterTheme === key;
-                      return (
+                      const activePosterUrl =
+    previewMode === "ai" && aiPosterUrl ? aiPosterUrl : posterDataUrl;
+
+  return (
                         <button
                           key={key}
                           type="button"
@@ -1082,10 +1144,16 @@ export default function PromotionsPage() {
                       );
                     })}
                   </div>
-                  {posterDataUrl && (
+                  {activePosterUrl && (
                     <a
-                      href={posterDataUrl}
-                      download={`${festival.replace(/\s+/g, "-")}-Poster.png`}
+                      href={activePosterUrl}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        if (activePosterUrl) {
+                          void downloadPosterPng(activePosterUrl, `${festival.replace(/\s+/g, "-")}-Poster.png`);
+                        }
+                      }}
+                      download={`${festival.replace(/\s+/g, "-")}-${previewMode === "ai" && aiPosterUrl ? "AI-" : ""}Poster.png`}
                       className="inline-flex items-center gap-1 text-xs font-medium text-accent-gold hover:underline"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -1095,11 +1163,42 @@ export default function PromotionsPage() {
                 </div>
               </div>
 
-              <div className="bg-bg-secondary/50 p-4 flex items-center justify-center">
-                {posterDataUrl ? (
+              <div className="bg-bg-secondary/50 p-4 flex flex-col items-center justify-center gap-3">
+                {aiPosterUrl && (
+                  <div className="inline-flex p-0.5 rounded-lg bg-white border border-border-warm shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode("ai")}
+                      className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                        previewMode === "ai"
+                          ? "bg-accent-olive text-white"
+                          : "text-ink-secondary hover:text-ink-primary"
+                      }`}
+                    >
+                      AI Design
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode("template")}
+                      className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                        previewMode === "template"
+                          ? "bg-accent-olive text-white"
+                          : "text-ink-secondary hover:text-ink-primary"
+                      }`}
+                    >
+                      Template
+                    </button>
+                  </div>
+                )}
+
+                {activePosterUrl ? (
                   <img
-                    src={posterDataUrl}
-                    alt="Festival Poster Preview"
+                    src={activePosterUrl}
+                    alt={
+                      previewMode === "ai" && aiPosterUrl
+                        ? "Designed Poster"
+                        : "Festival Poster Preview"
+                    }
                     className="w-full max-w-[320px] rounded-lg border border-border-warm shadow-elevated bg-white"
                   />
                 ) : (
@@ -1120,7 +1219,7 @@ export default function PromotionsPage() {
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${generating ? "animate-spin" : ""}`}
                     />
-                    <span>{generating ? "Generating..." : "AI Backdrop"}</span>
+                    <span>{generating ? "Designing..." : "AI Design Poster"}</span>
                   </button>
                   <button
                     type="button"

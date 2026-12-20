@@ -44,6 +44,7 @@ export default function SmartSuggestionsPage() {
   const [combos, setCombos] = useState<ComboOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [aiPowered, setAiPowered] = useState(false);
+  const [aiStatus, setAiStatus] = useState("");
   const [refreshingAi, setRefreshingAi] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("clearance");
@@ -86,6 +87,7 @@ export default function SmartSuggestionsPage() {
 
       setSuggestions(sugJson.suggestions || []);
       setAiPowered(Boolean(sugJson.aiPowered));
+      setAiStatus(sugJson.message || "");
       setProducts(prodJson.products || []);
       setCombos(comboJson.combos || []);
     } finally {
@@ -102,6 +104,7 @@ export default function SmartSuggestionsPage() {
       const json = await res.json();
       setSuggestions(json.suggestions || []);
       setAiPowered(Boolean(json.aiPowered));
+      setAiStatus(json.message || "");
       setNotice(
         json.aiPowered
           ? "AI recalculated clearance discounts based on expiry urgency and stock velocity."
@@ -587,6 +590,17 @@ export default function SmartSuggestionsPage() {
             </div>
           </div>
 
+          {!loading && aiStatus && (
+            <p className="text-xs text-ink-secondary bg-bg-secondary/60 rounded-lg px-3 py-2">
+              {aiStatus}
+            </p>
+          )}
+          {!loading && aiPowered && (
+            <p className="text-xs text-ink-secondary">
+              Gemini recommends discounts using expiry, stock and sales velocity. Review each price before applying.
+            </p>
+          )}
+
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -693,7 +707,7 @@ export default function SmartSuggestionsPage() {
 
                     <p
                       title={s.reason}
-                      className="text-[11px] text-ink-secondary line-clamp-1 px-0.5"
+                      className="text-[11px] text-ink-secondary line-clamp-3 px-0.5"
                     >
                       {s.reason}
                     </p>
@@ -720,7 +734,7 @@ export default function SmartSuggestionsPage() {
                                     : "bg-white border-border-warm text-ink-secondary hover:bg-bg-secondary"
                                 }`}
                               >
-                                {pct === s.suggestedDiscountPercent ? `AI ${pct}%` : `${pct}%`}
+                                {pct === s.suggestedDiscountPercent && s.aiGenerated ? `AI ${pct}%` : `${pct}%`}
                               </button>
                             ))}
                         </div>

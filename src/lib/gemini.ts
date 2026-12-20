@@ -31,12 +31,13 @@ function parseGeminiJsonText(rawText: string): unknown {
 export async function callGeminiJson(
   apiKey: string,
   parts: GeminiPart[],
-  temperature = 0.1
+  temperature = 0.1,
+  models: GeminiModelConfig[] = GEMINI_TEXT_MODELS
 ): Promise<{ ok: true; data: unknown; model: string } | { ok: false; status: number; error: string }> {
   let lastStatus = 502;
   let lastError = "Gemini API request failed.";
 
-  for (const modelCfg of GEMINI_TEXT_MODELS) {
+  for (const modelCfg of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const generationConfig: Record<string, unknown> = {
@@ -66,8 +67,12 @@ export async function callGeminiJson(
 
         if (response.ok) {
           const result = await response.json();
-          const rawText =
-            result?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+          const responseParts: Array<{ text?: string; thought?: boolean }> =
+            result?.candidates?.[0]?.content?.parts || [];
+          const rawText = responseParts
+            .filter((part) => !part.thought && typeof part.text === "string")
+            .map((part) => part.text)
+            .join("") || "{}";
           return {
             ok: true,
             data: parseGeminiJsonText(rawText),
@@ -96,6 +101,7 @@ export async function callGeminiJson(
 
         return { ok: false, status: response.status, error: lastError };
       } catch (err) {
+        lastStatus = 502;
         lastError = err instanceof Error ? err.message : "Network error calling Gemini API";
         if (attempt === 0) {
           await sleep(500);
