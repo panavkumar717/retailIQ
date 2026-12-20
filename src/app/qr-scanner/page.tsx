@@ -13,6 +13,7 @@ import {
 import QRCode from "qrcode";
 import type { OrderView } from "@/lib/orders";
 import { OrderPickupPanel } from "@/components/OrderPickupPanel";
+import { validateMfdAndExpiry } from "@/lib/retail-logic";
 
 const CATEGORIES = [
   "Biscuits & Snacks",
@@ -197,6 +198,14 @@ export default function QrScannerPage() {
     e.preventDefault();
     if (Number(form.mrp) > 0 && Number(form.sellingPrice) > Number(form.mrp)) {
       setScanError("Selling price cannot be greater than MRP.");
+      return;
+    }
+    const dateErr = validateMfdAndExpiry(
+      form.manufacturingDate,
+      form.expiryDate
+    );
+    if (dateErr) {
+      setScanError(dateErr);
       return;
     }
     setSaving(true);
@@ -497,10 +506,15 @@ export default function QrScannerPage() {
                 <label className="retail-label">Manufacturing Date</label>
                 <input
                   type="date"
+                  max={form.expiryDate || undefined}
                   value={form.manufacturingDate}
-                  onChange={(e) =>
-                    setForm({ ...form, manufacturingDate: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const nextMfd = e.target.value;
+                    setForm({ ...form, manufacturingDate: nextMfd });
+                    setScanError(
+                      validateMfdAndExpiry(nextMfd, form.expiryDate) || ""
+                    );
+                  }}
                   className="retail-input"
                 />
               </div>
@@ -508,10 +522,15 @@ export default function QrScannerPage() {
                 <label className="retail-label">Expiry Date</label>
                 <input
                   type="date"
+                  min={form.manufacturingDate || undefined}
                   value={form.expiryDate}
-                  onChange={(e) =>
-                    setForm({ ...form, expiryDate: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const nextExp = e.target.value;
+                    setForm({ ...form, expiryDate: nextExp });
+                    setScanError(
+                      validateMfdAndExpiry(form.manufacturingDate, nextExp) || ""
+                    );
+                  }}
                   className="retail-input"
                 />
               </div>

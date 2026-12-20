@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { attachReservationInfo, enrichProducts } from "@/lib/retail-logic";
+import { attachReservationInfo, enrichProducts, validateMfdAndExpiry } from "@/lib/retail-logic";
 import { readDatabase, writeDatabase } from "@/lib/store";
 import { readDatabaseWithExpiry } from "@/lib/orders";
 import { InventoryBatch, Product, StockMovement } from "@/types/retail";
@@ -66,6 +66,13 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+    const dateError = validateMfdAndExpiry(
+      data.manufacturingDate,
+      data.expiryDate
+    );
+    if (dateError) {
+      return NextResponse.json({ error: dateError }, { status: 400 });
+    }
     const db = readDatabase();
     const now = new Date().toISOString();
 

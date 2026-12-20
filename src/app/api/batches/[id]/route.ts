@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readDatabase, writeDatabase } from "@/lib/store";
 import { reservedUnitsForBatch } from "@/lib/orders";
+import { validateMfdAndExpiry } from "@/lib/retail-logic";
 
 export async function PATCH(
   request: NextRequest,
@@ -62,6 +63,13 @@ export async function PATCH(
       batch.discountPercent = body.discountPercent;
     }
     if (typeof body.expiryDate === "string") {
+      const dateErr = validateMfdAndExpiry(
+        batch.manufacturingDate,
+        body.expiryDate
+      );
+      if (dateErr) {
+        return NextResponse.json({ error: dateErr }, { status: 400 });
+      }
       batch.expiryDate = body.expiryDate;
     }
     if (typeof body.batchNumber === "string" && body.batchNumber.trim()) {

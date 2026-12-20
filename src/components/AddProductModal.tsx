@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ImagePlus, X } from "lucide-react";
 import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
+import { validateMfdAndExpiry } from "@/lib/retail-logic";
 
 const CATEGORIES = [
   "Biscuits & Snacks",
@@ -74,6 +75,14 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
     e.preventDefault();
     if (Number(form.mrp) > 0 && Number(form.sellingPrice) > Number(form.mrp)) {
       setErrorMsg("Selling price cannot be greater than MRP.");
+      return;
+    }
+    const dateErr = validateMfdAndExpiry(
+      form.manufacturingDate,
+      form.expiryDate
+    );
+    if (dateErr) {
+      setErrorMsg(dateErr);
       return;
     }
     setSaving(true);
@@ -295,10 +304,15 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
               <label className="retail-label">Manufacturing Date</label>
               <input
                 type="date"
+                max={form.expiryDate || undefined}
                 value={form.manufacturingDate}
-                onChange={(e) =>
-                  setForm({ ...form, manufacturingDate: e.target.value })
-                }
+                onChange={(e) => {
+                  const nextMfd = e.target.value;
+                  setForm({ ...form, manufacturingDate: nextMfd });
+                  setErrorMsg(
+                    validateMfdAndExpiry(nextMfd, form.expiryDate) || ""
+                  );
+                }}
                 className="retail-input"
               />
             </div>
@@ -306,10 +320,15 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
               <label className="retail-label">Expiry Date</label>
               <input
                 type="date"
+                min={form.manufacturingDate || undefined}
                 value={form.expiryDate}
-                onChange={(e) =>
-                  setForm({ ...form, expiryDate: e.target.value })
-                }
+                onChange={(e) => {
+                  const nextExp = e.target.value;
+                  setForm({ ...form, expiryDate: nextExp });
+                  setErrorMsg(
+                    validateMfdAndExpiry(form.manufacturingDate, nextExp) || ""
+                  );
+                }}
                 className="retail-input"
               />
             </div>

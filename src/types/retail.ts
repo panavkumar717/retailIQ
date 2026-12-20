@@ -145,6 +145,8 @@ export interface DiscountRecommendation {
   potentialLossAvoided: number;
   status: "pending" | "applied" | "dismissed";
   belowCostWarning: boolean;
+  imageUrl?: string;
+  aiGenerated?: boolean;
 }
 
 export interface CampaignProductItem {

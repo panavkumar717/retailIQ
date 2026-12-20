@@ -10,6 +10,36 @@ import {
   StockStatus,
 } from "@/types/retail";
 
+export function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function validateMfdAndExpiry(
+  manufacturingDate?: string | null,
+  expiryDate?: string | null
+): string | null {
+  const mfd = (manufacturingDate || "").trim();
+  const exp = (expiryDate || "").trim();
+
+  if (mfd && !isValidIsoDate(mfd)) {
+    return "Manufacturing date must be a valid calendar date (YYYY-MM-DD).";
+  }
+  if (exp && !isValidIsoDate(exp)) {
+    return "Expiry date must be a valid calendar date (YYYY-MM-DD).";
+  }
+  if (mfd && exp && exp < mfd) {
+    return "Expiry date cannot be before manufacturing date.";
+  }
+  return null;
+}
+
 export function daysUntilExpiry(expiryDate: string): number {
   if (!expiryDate) return 9999;
   const today = new Date();
@@ -295,20 +325,34 @@ export function computeSmartSuggestions(
 
     // Recommend discount when stock exceeds projected sales before expiry, or expiry <= 15 days
     if (batch.quantity > projectedUnitsSold || days <= 15) {
-      let suggestedDiscountPercent = 10;
-      if (days <= 2) {
-        suggestedDiscountPercent = 25;
+      // Differentiated urgency-based pricing tiers + surplus adjustment
+      const surplusRatio =
+        projectedUnitsSold > 0
+          ? Math.max(0, (batch.quantity - projectedUnitsSold) / batch.quantity)
+          : 1;
+      const surplusBoost = surplusRatio >= 0.7 ? 5 : surplusRatio >= 0.4 ? 2 : 0;
+
+      let baseDiscount = 6;
+      if (days <= 1) {
+        baseDiscount = 35;
+      } else if (days <= 2) {
+        baseDiscount = 28;
+      } else if (days <= 3) {
+        baseDiscount = 22;
       } else if (days <= 5) {
-        suggestedDiscountPercent = 20;
-      } else if (days <= 10) {
-        suggestedDiscountPercent = 15;
-      } else if (days <= 20) {
-        suggestedDiscountPercent = 10;
+        baseDiscount = 17;
+      } else if (days <= 7) {
+        baseDiscount = 13;
+      } else if (days <= 14) {
+        baseDiscount = 9;
+      } else if (days <= 21) {
+        baseDiscount = 6;
       } else {
-        suggestedDiscountPercent = 8;
+        baseDiscount = 4;
       }
 
-      // Cap discount if margin is tight unless urgent
+      const suggestedDiscountPercent = Math.min(50, baseDiscount + (days <= 14 ? surplusBoost : 0));
+
       const basePrice = batch.mrp > 0 ? batch.mrp : batch.sellingPrice;
       const suggestedSellingPrice = Number(
         (basePrice * (1 - suggestedDiscountPercent / 100)).toFixed(2)
@@ -347,6 +391,8 @@ export function computeSmartSuggestions(
         potentialLossAvoided,
         status: batch.discountPercent >= suggestedDiscountPercent ? "applied" : "pending",
         belowCostWarning,
+        imageUrl: product.imageUrl || undefined,
+        aiGenerated: false,
       });
     }
   }
