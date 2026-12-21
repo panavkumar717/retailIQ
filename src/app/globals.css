@@ -215,6 +215,283 @@ button {
   animation: fade-in-up 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Maya Voice Copilot Animations — 60fps GPU-accelerated */
+@keyframes maya-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes maya-backdrop-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes maya-bloom-in {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.2);
+    filter: blur(18px);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.06);
+    filter: blur(0px);
+  }
+  80% {
+    transform: translateY(2px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes maya-bloom-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.35);
+    filter: blur(14px);
+  }
+}
+
+@keyframes maya-aurora-spin {
+  0% {
+    transform: rotate(0deg) scale(1.12);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.18);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.12);
+  }
+}
+
+@keyframes maya-aurora-counter {
+  0% {
+    transform: rotate(360deg) scale(1.08);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.16);
+  }
+  100% {
+    transform: rotate(0deg) scale(1.08);
+  }
+}
+
+@keyframes maya-ring-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes maya-ring-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes maya-ripple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.52);
+    opacity: 0;
+  }
+}
+
+@keyframes maya-breathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes maya-fab-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.maya-backdrop-enter {
+  animation: maya-backdrop-in 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.maya-backdrop-exit {
+  animation: maya-backdrop-out 420ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.maya-orb-enter {
+  animation: maya-bloom-in 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+.maya-orb-exit {
+  animation: maya-bloom-out 420ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+.maya-aurora-1 {
+  animation: maya-aurora-spin 9s linear infinite;
+  will-change: transform;
+}
+
+.maya-aurora-2 {
+  animation: maya-aurora-counter 13s linear infinite;
+  will-change: transform;
+}
+
+.maya-ring-cw {
+  animation: maya-ring-cw 14s linear infinite;
+  will-change: transform;
+}
+
+.maya-ring-ccw {
+  animation: maya-ring-ccw 10s linear infinite;
+  will-change: transform;
+}
+
+.maya-ring-think {
+  animation: maya-ring-cw 1.6s linear infinite;
+  will-change: transform;
+}
+
+.maya-ripple {
+  animation: maya-ripple 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.maya-ripple-delayed {
+  animation: maya-ripple 2.4s cubic-bezier(0.16, 1, 0.3, 1) 1.2s infinite;
+  will-change: transform, opacity;
+}
+
+.maya-breathe {
+  animation: maya-breathe 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.maya-fab-halo {
+  animation: maya-fab-halo 2.6s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Apple Intelligence / Siri-inspired bubbly glowing viewport edge aura */
+@keyframes siri-edge-spin {
+  0% {
+    transform: rotate(0deg) scale(1.04);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.04);
+  }
+}
+
+@keyframes siri-blob-float-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  33% {
+    transform: translate3d(4vw, 3vh, 0) scale(1.18);
+    opacity: 0.92;
+  }
+  66% {
+    transform: translate3d(-3vw, 2vh, 0) scale(0.95);
+    opacity: 0.68;
+  }
+}
+
+@keyframes siri-blob-float-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.68;
+  }
+  35% {
+    transform: translate3d(-4vw, -3vh, 0) scale(1.22);
+    opacity: 0.9;
+  }
+  70% {
+    transform: translate3d(3vw, -2vh, 0) scale(0.96);
+    opacity: 0.65;
+  }
+}
+
+@keyframes siri-edge-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes siri-edge-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+
+.siri-edge-enter {
+  animation: siri-edge-in 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.siri-edge-exit {
+  animation: siri-edge-out 420ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.siri-edge-flow {
+  animation: siri-edge-spin 8s linear infinite;
+  will-change: transform;
+}
+
+.siri-blob-a {
+  animation: siri-blob-float-a 6.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.siri-blob-b {
+  animation: siri-blob-float-b 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 .animate-modal-in {
   animation: modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

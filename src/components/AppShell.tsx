@@ -21,8 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
-import { RetailAssistantWidget } from "@/components/RetailAssistantWidget";
-
+import { MayaAssistant } from "@/components/maya/MayaAssistant";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -359,7 +358,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
 
-      <RetailAssistantWidget />
+      <MayaAssistant />
     </div>
   );
 }
