@@ -2,6 +2,54 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askMaya, MayaResponse } from "@/services/mayaService";
+import {
+  executeBrowserAction,
+  MayaPendingApproval,
+  MayaTaskStep,
+  PageRouterAdapter,
+} from "@/lib/maya-browser-agent";
+
+const BROWSER_TOOLS = new Set([
+  "navigateToPage",
+  "clickElement",
+  "searchWebsite",
+  "typeIntoField",
+  "selectOption",
+  "scrollPage",
+  "goBack",
+  "goForward",
+  "closeModal",
+  "inspectCurrentPage",
+  "getCurrentPageState",
+]);
+
+function describeBrowserStep(name: string, args: Record<string, unknown>): string {
+  switch (name) {
+    case "navigateToPage":
+      return `Opening ${String(args.destination || "page")}`;
+    case "clickElement":
+      return `Clicking "${String(args.target || "element")}"`;
+    case "searchWebsite":
+      return `Searching for "${String(args.query || "")}"`;
+    case "typeIntoField":
+      return `Typing into ${String(args.field || "field")}`;
+    case "selectOption":
+      return `Selecting "${String(args.option || "")}"`;
+    case "scrollPage":
+      return `Scrolling ${String(args.direction || "down")}`;
+    case "goBack":
+      return "Going back";
+    case "goForward":
+      return "Going forward";
+    case "closeModal":
+      return "Closing dialog";
+    case "inspectCurrentPage":
+    case "getCurrentPageState":
+      return "Inspecting current page";
+    default:
+      return name;
+  }
+}
 
 export type MayaState =
   | "idle"
@@ -84,18 +132,26 @@ function base64Pcm24kToFloat32(base64: string): Float32Array {
 
 const BAR_COUNT = 24;
 
-export function useMayaVoice() {
+export function useMayaVoice(router?: PageRouterAdapter) {
   const [state, setState] = useState<MayaState>("idle");
   const [isOpen, setIsOpen] = useState(false);
+  const [isDocked, setIsDocked] = useState(false);
   const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [wakeArmed, setWakeArmed] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
   const [userTranscript, setUserTranscript] = useState("");
   const [lastResponse, setLastResponse] = useState<MayaResponse | null>(null);
+  const [taskSteps, setTaskSteps] = useState<MayaTaskStep[]>([]);
+  const [pendingApproval, setPendingApproval] = useState<MayaPendingApproval | null>(null);
   const [error, setError] = useState("");
   const [audioLevel, setAudioLevel] = useState(0);
   const [bars, setBars] = useState<number[]>(() => Array(BAR_COUNT).fill(0.14));
+
+  const routerRef = useRef<PageRouterAdapter | undefined>(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
 
   const stateRef = useRef<MayaState>("idle");
   const isOpenRef = useRef(false);
@@ -305,8 +361,11 @@ export function useMayaVoice() {
           window.speechSynthesis.cancel();
         }
         setIsOpen(false);
+        setIsDocked(false);
         setState("idle");
         setLastResponse(null);
+        setTaskSteps([]);
+        setPendingApproval(null);
         setUserTranscript("");
         setError("");
       };
@@ -635,6 +694,65 @@ export function useMayaVoice() {
                   closeMaya(false);
                   return;
                 }
+
+                // Live website automation tool (executes inside the user's real Retail IQ tab!)
+                if (BROWSER_TOOLS.has(fc.name)) {
+                  const args = (fc.args || {}) as Record<string, unknown>;
+                  const stepId = `step_${fc.id}_${Date.now()}`;
+                  const label = describeBrowserStep(fc.name, args);
+                  setTaskSteps((prev) => [...prev.slice(-6), { id: stepId, label, status: "running" }]);
+
+                  // Smoothly dock Maya to the bottom corner on navigation/UI actions so the user sees the page live!
+                  if (fc.name !== "inspectCurrentPage" && fc.name !== "getCurrentPageState") {
+                    setIsDocked(true);
+                  }
+
+                  const adapter: PageRouterAdapter = routerRef.current || {
+                    push: (href) => {
+                      window.location.href = href;
+                    },
+                    back: () => window.history.back(),
+                    forward: () => window.history.forward(),
+                  };
+
+                  const actionRes = await executeBrowserAction(fc.name, args, adapter);
+                  if (actionRes.needsApproval) {
+                    setTaskSteps((prev) =>
+                      prev.map((s) =>
+                        s.id === stepId ? { ...s, status: "awaiting_approval", label: actionRes.approvalSummary || label } : s
+                      )
+                    );
+                    setPendingApproval({
+                      id: stepId,
+                      toolName: fc.name,
+                      args,
+                      summary: actionRes.approvalSummary || label,
+                      warning: actionRes.message,
+                      toolCallId: fc.id,
+                    });
+                    responses.push({
+                      id: fc.id,
+                      name: fc.name,
+                      response: { result: { status: "awaiting_user_confirmation", message: actionRes.message } },
+                    });
+                    continue;
+                  }
+
+                  setTaskSteps((prev) =>
+                    prev.map((s) =>
+                      s.id === stepId
+                        ? { ...s, status: actionRes.ok ? "done" : "error", detail: actionRes.message }
+                        : s
+                    )
+                  );
+                  responses.push({
+                    id: fc.id,
+                    name: fc.name,
+                    response: { result: actionRes },
+                  });
+                  continue;
+                }
+
                 try {
                   const tr = await fetch("/api/maya/tool", {
                     method: "POST",
@@ -832,6 +950,9 @@ export function useMayaVoice() {
       stopWakeRecognition();
       setError("");
       setLastResponse(null);
+      setTaskSteps([]);
+      setPendingApproval(null);
+      setIsDocked(false);
       setIsOpen(true);
       setState("activating");
       setUserTranscript(initialQuery || "");
@@ -952,15 +1073,71 @@ export function useMayaVoice() {
     };
   }, [stopActiveRecognition, stopAudioMeter, stopLiveSocket, stopWakeRecognition]);
 
+  const approvePendingAction = useCallback(async () => {
+    if (!pendingApproval) return;
+    const current = pendingApproval;
+    setPendingApproval(null);
+    setTaskSteps((prev) =>
+      prev.map((s) => (s.id === current.id ? { ...s, status: "running" } : s))
+    );
+    const adapter: PageRouterAdapter = routerRef.current || {
+      push: (href) => {
+        window.location.href = href;
+      },
+      back: () => window.history.back(),
+      forward: () => window.history.forward(),
+    };
+    const res = await executeBrowserAction(current.toolName, current.args, adapter, {
+      confirmed: true,
+    });
+    setTaskSteps((prev) =>
+      prev.map((s) =>
+        s.id === current.id ? { ...s, status: res.ok ? "done" : "error", detail: res.message } : s
+      )
+    );
+    if (liveModeRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [
+              {
+                role: "user",
+                parts: [{ text: `Approved and executed: ${current.summary}. Result: ${res.message}` }],
+              },
+            ],
+            turnComplete: true,
+          },
+        })
+      );
+    }
+  }, [pendingApproval]);
+
+  const cancelPendingAction = useCallback(() => {
+    if (!pendingApproval) return;
+    const current = pendingApproval;
+    setPendingApproval(null);
+    setTaskSteps((prev) =>
+      prev.map((s) =>
+        s.id === current.id ? { ...s, status: "error", detail: "Cancelled by user" } : s
+      )
+    );
+  }, [pendingApproval]);
+
   return {
     state,
     isOpen,
+    isDocked,
+    setIsDocked,
     voiceSupported,
     liveConnected,
     wakeWordEnabled,
     setWakeWordEnabled,
     userTranscript,
     lastResponse,
+    taskSteps,
+    pendingApproval,
+    approvePendingAction,
+    cancelPendingAction,
     error,
     audioLevel,
     bars,

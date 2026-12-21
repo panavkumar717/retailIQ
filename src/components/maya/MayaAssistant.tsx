@@ -1,19 +1,21 @@
 "use client";
 
 import React, { useState } from "react";
-import { Mic, MicOff, Send, Sparkles, Volume2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Maximize2, Mic, MicOff, Minimize2, Send, Sparkles, Volume2, X } from "lucide-react";
 import { useMayaVoice } from "@/hooks/useMayaVoice";
 import { MayaOrb } from "@/components/maya/MayaOrb";
 import { MayaWaveform } from "@/components/maya/MayaWaveform";
 import { MayaTranscript } from "@/components/maya/MayaTranscript";
 import { MayaSiriEdgeGlow } from "@/components/maya/MayaSiriEdgeGlow";
+import { MayaTaskPanel } from "@/components/maya/MayaTaskPanel";
 
 const SUGGESTED_PROMPTS = [
+  "Open inventory and search for milk",
   "How is my business performing today?",
   "Which products are about to expire?",
+  "Open analytics",
   "Christmas is coming. What should I stock up on?",
-  "Which products are selling slowly?",
-  "What should I do to reduce expiry loss?",
 ];
 
 const STATE_LABELS: Record<string, string> = {
@@ -25,15 +27,22 @@ const STATE_LABELS: Record<string, string> = {
 };
 
 export function MayaAssistant() {
+  const router = useRouter();
   const {
     state,
     isOpen,
+    isDocked,
+    setIsDocked,
     voiceSupported,
     liveConnected,
     wakeWordEnabled,
     setWakeWordEnabled,
     userTranscript,
     lastResponse,
+    taskSteps,
+    pendingApproval,
+    approvePendingAction,
+    cancelPendingAction,
     error,
     audioLevel,
     bars,
@@ -42,7 +51,7 @@ export function MayaAssistant() {
     startListening,
     interruptSpeaking,
     sendTextQuery,
-  } = useMayaVoice();
+  } = useMayaVoice(router);
 
   const [typedQuery, setTypedQuery] = useState("");
 
@@ -103,11 +112,84 @@ export function MayaAssistant() {
         </div>
       )}
 
-      {/* Full-Screen Spotlight Voice Copilot Overlay + Siri Bubbly Edge Aura */}
-      {isOpen && (
+      {/* Full-Screen Spotlight Voice Copilot Overlay OR Compact Live Automation Dock */}
+      {isOpen && isDocked && (
         <>
           <MayaSiriEdgeGlow state={state} audioLevel={audioLevel} />
           <div
+            data-maya-ui="true"
+            role="dialog"
+            aria-label="Maya Automation Dock"
+            className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-[65] w-[320px] sm:w-[360px] rounded-2xl bg-[#101428]/95 border border-white/20 backdrop-blur-xl shadow-elevated p-3.5 space-y-2.5 animate-fade-in-up"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse shrink-0" />
+                <span className="text-xs font-semibold text-white truncate">
+                  Maya · {STATE_LABELS[state] || "Active"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDocked(false)}
+                  aria-label="Expand Maya"
+                  title="Expand Maya"
+                  className="p-1.5 rounded-lg bg-white/10 text-white hover:bg-white/20 transition-colors"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => closeMaya(false)}
+                  aria-label="Stop Maya"
+                  title="Stop Maya"
+                  className="px-2 py-1 rounded-lg bg-red-500/20 border border-red-400/35 text-red-200 hover:bg-red-500/35 text-[11px] font-semibold transition-colors"
+                >
+                  Stop
+                </button>
+              </div>
+            </div>
+
+            {userTranscript && (
+              <p className="text-[11px] text-sky-200/90 truncate">
+                &ldquo;{userTranscript}&rdquo;
+              </p>
+            )}
+
+            <MayaTaskPanel
+              steps={taskSteps}
+              pendingApproval={pendingApproval}
+              onApprove={() => void approvePendingAction()}
+              onCancelApproval={cancelPendingAction}
+              compact
+            />
+
+            <form onSubmit={handleTextSubmit} className="flex items-center gap-1.5">
+              <input
+                value={typedQuery}
+                onChange={(e) => setTypedQuery(e.target.value)}
+                placeholder="Next command..."
+                className="flex-1 rounded-lg bg-white/10 border border-white/20 px-3 py-1.5 text-xs text-white placeholder:text-slate-300/80 focus:outline-none focus:border-violet-400"
+              />
+              <button
+                type="submit"
+                disabled={!typedQuery.trim()}
+                aria-label="Send command"
+                className="p-1.5 rounded-lg bg-violet-500 hover:bg-violet-600 text-white disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          </div>
+        </>
+      )}
+
+      {isOpen && !isDocked && (
+        <>
+          <MayaSiriEdgeGlow state={state} audioLevel={audioLevel} />
+          <div
+            data-maya-ui="true"
             role="dialog"
             aria-modal="true"
             aria-label="Maya AI Voice Copilot"
@@ -156,8 +238,17 @@ export function MayaAssistant() {
               )}
               <button
                 type="button"
+                onClick={() => setIsDocked(true)}
+                aria-label="Minimize Maya to dock"
+                title="View website live"
+                className="p-2 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 transition-colors"
+              >
+                <Minimize2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
                 onClick={() => closeMaya(false)}
-                aria-label="Close Maya"
+                aria-label="Stop Maya"
                 className="p-2 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 transition-colors"
               >
                 <X className="w-4 h-4" />
@@ -190,6 +281,13 @@ export function MayaAssistant() {
               userTranscript={userTranscript}
               response={lastResponse}
               error={error}
+            />
+
+            <MayaTaskPanel
+              steps={taskSteps}
+              pendingApproval={pendingApproval}
+              onApprove={() => void approvePendingAction()}
+              onCancelApproval={cancelPendingAction}
             />
 
             {!lastResponse && state !== "thinking" && state !== "closing" && (
