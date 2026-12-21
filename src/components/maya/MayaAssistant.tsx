@@ -29,6 +29,7 @@ export function MayaAssistant() {
     state,
     isOpen,
     voiceSupported,
+    liveConnected,
     wakeWordEnabled,
     setWakeWordEnabled,
     userTranscript,
@@ -59,8 +60,8 @@ export function MayaAssistant() {
       {!isOpen && (
         <div className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-40 flex items-center gap-2.5">
           {wakeWordEnabled && voiceSupported && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-bg-sidebar/95 text-emerald-200 border border-emerald-400/30 text-[11px] font-medium shadow-elevated">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#131730]/95 text-sky-200 border border-indigo-400/35 text-[11px] font-medium shadow-elevated">
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
               Say &ldquo;Hey Maya&rdquo;
             </span>
           )}
@@ -69,22 +70,22 @@ export function MayaAssistant() {
             onClick={() => openMaya()}
             aria-label="Open Maya AI Voice Copilot"
             title="Hey Maya — Voice Copilot"
-            className="relative w-14 h-14 rounded-full flex items-center justify-center shadow-[0_6px_24px_rgba(22,36,32,0.38)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold focus-visible:ring-offset-2 group transition-transform duration-200 hover:scale-105 active:scale-95"
+            className="relative w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_28px_rgba(99,102,241,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 group transition-transform duration-200 hover:scale-105 active:scale-95"
           >
             <span
               aria-hidden="true"
-              className="absolute inset-0 rounded-full bg-emerald-400/35 maya-fab-halo pointer-events-none"
+              className="absolute inset-0 rounded-full bg-violet-400/40 maya-fab-halo pointer-events-none"
             />
             <span
-              className="relative w-14 h-14 rounded-full overflow-hidden border border-white/30 flex items-center justify-center"
-              style={{ backgroundColor: "#0E241E" }}
+              className="relative w-14 h-14 rounded-full overflow-hidden border border-white/35 flex items-center justify-center"
+              style={{ backgroundColor: "#141833" }}
             >
               <span
                 aria-hidden="true"
-                className="absolute -inset-3 maya-aurora-1 opacity-90"
+                className="absolute -inset-3 maya-aurora-1 opacity-95"
                 style={{
                   background:
-                    "conic-gradient(from 0deg, #134E4A, #2DD4BF, #1E5647, #D69E36, #134E4A)",
+                    "conic-gradient(from 0deg, #38BDF8, #6366F1, #A855F7, #EC4899, #38BDF8)",
                   filter: "blur(6px)",
                 }}
               />
@@ -115,20 +116,24 @@ export function MayaAssistant() {
             }`}
             style={{
               background:
-                "radial-gradient(circle at 50% 42%, rgba(20, 44, 38, 0.72) 0%, rgba(10, 18, 16, 0.84) 76%)",
-              backdropFilter: "blur(24px) saturate(135%)",
-              WebkitBackdropFilter: "blur(24px) saturate(135%)",
+                "radial-gradient(circle at 50% 42%, rgba(20, 22, 52, 0.72) 0%, rgba(7, 9, 22, 0.86) 76%)",
+              backdropFilter: "blur(26px) saturate(145%)",
+              WebkitBackdropFilter: "blur(26px) saturate(145%)",
             }}
           >
           {/* Top Bar */}
           <div className="w-full max-w-4xl flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-accent-gold animate-pulse" />
+              <span
+                className={`w-2 h-2 rounded-full animate-pulse ${
+                  liveConnected ? "bg-sky-400" : "bg-violet-400"
+                }`}
+              />
               <span className="text-sm font-semibold text-white tracking-tight">
                 Maya
               </span>
-              <span className="text-xs text-ink-inverse-muted hidden sm:inline">
-                Retail IQ Voice Copilot
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-sky-200 hidden sm:inline">
+                {liveConnected ? "Gemini Live Audio" : "Voice Copilot"}
               </span>
             </div>
 
@@ -174,7 +179,7 @@ export function MayaAssistant() {
               }}
             />
 
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-200/90">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sky-200/90">
               {STATE_LABELS[state] || "Ready"}
             </p>
 

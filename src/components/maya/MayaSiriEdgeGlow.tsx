@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { MayaState } from "@/hooks/useMayaVoice";
 
 interface MayaSiriEdgeGlowProps {
@@ -8,109 +8,151 @@ interface MayaSiriEdgeGlowProps {
   audioLevel: number;
 }
 
+const EDGE_PALETTE: Array<[number, number, number]> = [
+  [56, 189, 248],   // sky cyan
+  [99, 102, 241],   // electric indigo
+  [168, 85, 247],   // vivid purple
+  [236, 72, 153],   // rose pink
+  [59, 130, 246],   // luminous blue
+];
+
 /**
- * Apple Siri / Apple Intelligence-style luminous bubbly aura that wraps
- * continuously around all four edges of the viewport while Maya is active.
+ * Silky 60fps HTML5 Canvas Apple Intelligence / Siri-style bubbly glowing
+ * boundary running smoothly around all 4 edges of the viewport.
  */
 export function MayaSiriEdgeGlow({ state, audioLevel }: MayaSiriEdgeGlowProps) {
-  const isClosing = state === "closing";
-  const isThinking = state === "thinking";
-  const isSpeaking = state === "speaking";
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef<MayaState>(state);
+  const levelRef = useRef<number>(audioLevel);
 
-  const glowIntensity =
-    state === "listening"
-      ? 0.72 + audioLevel * 0.28
-      : state === "speaking"
-      ? 0.78 + audioLevel * 0.22
-      : state === "thinking"
-      ? 0.85
-      : 0.65;
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
-  const rimThickness =
-    state === "listening" || state === "speaking"
-      ? Math.round(10 + audioLevel * 8)
-      : 10;
+  useEffect(() => {
+    levelRef.current = audioLevel;
+  }, [audioLevel]);
 
-  const gradientPalette = isThinking
-    ? "conic-gradient(from 0deg, #1E5647, #D69E36, #F4D58D, #4E8B78, #C86D2D, #D69E36, #1E5647)"
-    : isSpeaking
-    ? "conic-gradient(from 0deg, #2DD4BF, #D69E36, #C86D2D, #1E5647, #F59E0B, #34D399, #2DD4BF)"
-    : "conic-gradient(from 0deg, #2DD4BF, #1E5647, #4E8B78, #D69E36, #10B981, #C86D2D, #2DD4BF)";
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    let rafId = 0;
+    let t = 0;
+    let smoothLevel = 0;
+    let smoothAlpha = 0;
+    let last = performance.now();
+
+    const drawEdgeBlob = (
+      x: number,
+      y: number,
+      radius: number,
+      color: [number, number, number],
+      alpha: number
+    ) => {
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      grad.addColorStop(0, `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha})`);
+      grad.addColorStop(0.45, `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha * 0.42})`);
+      grad.addColorStop(1, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    const draw = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const s = stateRef.current;
+      const targetLevel = s === "listening" || s === "speaking" ? levelRef.current : s === "thinking" ? 0.3 : 0.1;
+      const targetAlpha = s === "closing" ? 0 : 0.85 + smoothLevel * 0.15;
+      const speed = s === "thinking" ? 1.55 : s === "speaking" ? 1.25 : 0.85;
+
+      const ease = 1 - Math.exp(-7 * dt);
+      smoothLevel += (targetLevel - smoothLevel) * ease;
+      smoothAlpha += (targetAlpha - smoothAlpha) * (1 - Math.exp(-5 * dt));
+      t += dt * speed;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+
+      // Bubbly orbiting light cushions traveling smoothly around all 4 viewport edges
+      const baseRadius = Math.max(130, Math.min(w, h) * 0.24) * (1 + smoothLevel * 0.25);
+      const count = 10;
+      const perimeter = 2 * (w + h);
+
+      for (let i = 0; i < count; i++) {
+        const u = ((i / count) + t * 0.045) % 1;
+        let d = u * perimeter;
+        let x = 0;
+        let y = 0;
+
+        if (d < w) {
+          x = d;
+          y = 0;
+        } else if (d < w + h) {
+          x = w;
+          y = d - w;
+        } else if (d < 2 * w + h) {
+          x = w - (d - (w + h));
+          y = h;
+        } else {
+          x = 0;
+          y = h - (d - (2 * w + h));
+        }
+
+        const pulse = 0.85 + Math.sin(t * 2.1 + i * 1.4) * 0.2;
+        const color = EDGE_PALETTE[i % EDGE_PALETTE.length];
+        drawEdgeBlob(x, y, baseRadius * pulse, color, 0.48 * smoothAlpha);
+      }
+
+      // Crisp iridescent thin rim right along the viewport perimeter
+      const rim = ctx.createLinearGradient(
+        w * (0.5 + Math.sin(t * 0.7) * 0.5),
+        0,
+        w * (0.5 - Math.sin(t * 0.7) * 0.5),
+        h
+      );
+      rim.addColorStop(0, `rgba(56, 189, 248, ${0.88 * smoothAlpha})`);
+      rim.addColorStop(0.32, `rgba(99, 102, 241, ${0.85 * smoothAlpha})`);
+      rim.addColorStop(0.66, `rgba(168, 85, 247, ${0.88 * smoothAlpha})`);
+      rim.addColorStop(1, `rgba(236, 72, 153, ${0.88 * smoothAlpha})`);
+
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 6 + smoothLevel * 6;
+      ctx.strokeRect(0, 0, w, h);
+
+      ctx.restore();
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
 
   return (
-    <div
+    <canvas
+      ref={canvasRef}
       aria-hidden="true"
-      className={`fixed inset-0 z-[60] pointer-events-none overflow-hidden ${
-        isClosing ? "siri-edge-exit" : "siri-edge-enter"
-      }`}
-    >
-      {/* Crisp multi-color luminous rim wrapping all 4 edges */}
-      <div
-        className="absolute inset-0 transition-opacity duration-300"
-        style={{
-          opacity: glowIntensity,
-          padding: `${rimThickness}px`,
-          WebkitMask:
-            "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
-          WebkitMaskComposite: "xor",
-          maskComposite: "exclude",
-        }}
-      >
-        <div
-          className="absolute -inset-[45%] siri-edge-flow"
-          style={{
-            background: gradientPalette,
-            filter: "blur(6px)",
-          }}
-        />
-      </div>
-
-      {/* Soft inner diffused bloom along all 4 boundaries */}
-      <div
-        className="absolute inset-0 transition-all duration-200"
-        style={{
-          opacity: glowIntensity * 0.9,
-          boxShadow: isThinking
-            ? "inset 0 0 42px 6px rgba(214, 158, 54, 0.42), inset 0 0 90px 10px rgba(78, 139, 120, 0.30)"
-            : isSpeaking
-            ? "inset 0 0 48px 8px rgba(200, 109, 45, 0.36), inset 0 0 96px 12px rgba(45, 212, 191, 0.30)"
-            : "inset 0 0 46px 8px rgba(45, 212, 191, 0.34), inset 0 0 96px 12px rgba(214, 158, 54, 0.24)",
-        }}
-      />
-
-      {/* Organic drifting bubbly glow cushions around the edges */}
-      <span
-        className="absolute -top-16 -left-12 w-72 h-44 rounded-full siri-blob-a"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(45,212,191,0.52) 0%, rgba(30,86,71,0) 70%)",
-          filter: "blur(28px)",
-        }}
-      />
-      <span
-        className="absolute -top-14 -right-12 w-80 h-44 rounded-full siri-blob-b"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(214,158,54,0.48) 0%, rgba(200,109,45,0) 72%)",
-          filter: "blur(30px)",
-        }}
-      />
-      <span
-        className="absolute -bottom-16 left-[12%] w-96 h-48 rounded-full siri-blob-b"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(52,211,153,0.45) 0%, rgba(22,36,32,0) 72%)",
-          filter: "blur(32px)",
-        }}
-      />
-      <span
-        className="absolute -bottom-16 right-[10%] w-80 h-48 rounded-full siri-blob-a"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(200,109,45,0.46) 0%, rgba(214,158,54,0) 72%)",
-          filter: "blur(30px)",
-        }}
-      />
-    </div>
+      className="fixed inset-0 w-screen h-screen z-[60] pointer-events-none"
+    />
   );
 }

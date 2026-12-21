@@ -4,12 +4,18 @@ export interface MayaHighlight {
   tone?: "default" | "success" | "warning" | "danger";
 }
 
+export interface MayaDisplayItem {
+  label: string;
+  meta: string;
+}
+
 export interface MayaResponse {
   intent: string;
   closing: boolean;
   title: string;
   reply: string;
   highlights: MayaHighlight[];
+  items?: MayaDisplayItem[];
   aiEnhanced?: boolean;
 }
 

@@ -10,12 +10,6 @@ interface MayaWaveformProps {
 
 export function MayaWaveform({ bars, state }: MayaWaveformProps) {
   const active = state === "listening" || state === "speaking";
-  const barColor =
-    state === "speaking"
-      ? "bg-accent-gold"
-      : state === "thinking"
-      ? "bg-amber-300/80"
-      : "bg-emerald-300";
 
   return (
     <div
@@ -28,11 +22,18 @@ export function MayaWaveform({ bars, state }: MayaWaveformProps) {
           : state === "thinking"
           ? Math.max(5, Math.round((0.3 + Math.sin(idx * 0.65) * 0.25) * 20))
           : 5;
+        const pct = idx / Math.max(1, bars.length - 1);
+        const bg =
+          pct < 0.35
+            ? "from-sky-400 to-indigo-400"
+            : pct < 0.7
+            ? "from-indigo-400 to-violet-400"
+            : "from-violet-400 to-pink-400";
         return (
           <span
             key={idx}
-            className={`w-1 rounded-full transition-[height,opacity] duration-100 ease-out ${barColor} ${
-              active ? "opacity-90" : "opacity-35"
+            className={`w-1 rounded-full bg-gradient-to-t ${bg} transition-[height,opacity] duration-100 ease-out ${
+              active ? "opacity-95" : "opacity-35"
             }`}
             style={{ height: `${px}px` }}
           />

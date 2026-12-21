@@ -43,13 +43,54 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+function floatToPcm16Base64(float32: Float32Array): string {
+  const buffer = new ArrayBuffer(float32.length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < float32.length; i++) {
+    const s = Math.max(-1, Math.min(1, float32[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function downsampleTo16k(input: Float32Array, inputRate: number): Float32Array {
+  if (inputRate === 16000) return input;
+  const ratio = inputRate / 16000;
+  const newLength = Math.floor(input.length / ratio);
+  const output = new Float32Array(newLength);
+  for (let i = 0; i < newLength; i++) {
+    const idx = Math.min(input.length - 1, Math.round(i * ratio));
+    output[i] = input[idx];
+  }
+  return output;
+}
+
+function base64Pcm24kToFloat32(base64: string): Float32Array {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+  const int16 = new Int16Array(bytes.buffer);
+  const out = new Float32Array(int16.length);
+  for (let i = 0; i < int16.length; i++) out[i] = int16[i] / 0x8000;
+  return out;
+}
+
 const BAR_COUNT = 24;
 
 export function useMayaVoice() {
   const [state, setState] = useState<MayaState>("idle");
   const [isOpen, setIsOpen] = useState(false);
-  const [wakeWordEnabled, setWakeWordEnabled] = useState(false);
+  const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
+  const [wakeArmed, setWakeArmed] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
   const [userTranscript, setUserTranscript] = useState("");
   const [lastResponse, setLastResponse] = useState<MayaResponse | null>(null);
   const [error, setError] = useState("");
@@ -58,17 +99,27 @@ export function useMayaVoice() {
 
   const stateRef = useRef<MayaState>("idle");
   const isOpenRef = useRef(false);
-  const wakeEnabledRef = useRef(false);
+  const wakeEnabledRef = useRef(true);
+  const liveModeRef = useRef(false);
+  const wsRef = useRef<WebSocket | null>(null);
+  const playCtxRef = useRef<AudioContext | null>(null);
+  const nextPlayTimeRef = useRef(0);
+  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  const micCtxRef = useRef<AudioContext | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
   const activeRecRef = useRef<SpeechRecognitionLike | null>(null);
   const wakeRecRef = useRef<SpeechRecognitionLike | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const micStreamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const closingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectedVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
   const startListeningRef = useRef<(() => void) | null>(null);
+  const turnTranscriptRef = useRef<string>("");
+  const sessionIdRef = useRef(0);
+  const closeDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastWakeAtRef = useRef(0);
 
   useEffect(() => {
     stateRef.current = state;
@@ -86,10 +137,10 @@ export function useMayaVoice() {
     setVoiceSupported(Boolean(getSpeechRecognitionCtor()));
   }, []);
 
-  // Preload and pick the most natural-sounding available voice.
+  // Preload best fallback browser voice if Gemini Live is unavailable.
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const pickBestVoice = () => {
+    const pick = () => {
       const voices = window.speechSynthesis.getVoices();
       if (!voices.length) return;
       const scored = voices
@@ -101,18 +152,42 @@ export function useMayaVoice() {
           if (/en[-_]in/i.test(v.lang)) score += 25;
           if (/neerja|heera|veena|aria|samantha|karen|serena|moira|tessa/i.test(n)) score += 30;
           if (/google uk english female|google us english/i.test(n)) score += 22;
-          if (/female/i.test(n)) score += 10;
-          if (/zira|david|mark/i.test(n)) score -= 8;
           return { v, score };
         })
         .sort((a, b) => b.score - a.score);
       selectedVoiceRef.current = scored[0]?.v || voices.find((v) => /^en/i.test(v.lang)) || null;
     };
-    pickBestVoice();
-    window.speechSynthesis.onvoiceschanged = pickBestVoice;
+    pick();
+    window.speechSynthesis.onvoiceschanged = pick;
     return () => {
       window.speechSynthesis.onvoiceschanged = null;
     };
+  }, []);
+
+  // Arm wake-word listener after the first user interaction (browser autoplay/mic policy).
+  useEffect(() => {
+    if (wakeArmed) return;
+    const arm = () => setWakeArmed(true);
+    window.addEventListener("pointerdown", arm, { once: true });
+    window.addEventListener("keydown", arm, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", arm);
+      window.removeEventListener("keydown", arm);
+    };
+  }, [wakeArmed]);
+
+  const stopPlaybackQueue = useCallback(() => {
+    for (const src of activeSourcesRef.current) {
+      try {
+        src.stop();
+      } catch {
+        // Ignore already stopped sources
+      }
+    }
+    activeSourcesRef.current = [];
+    if (playCtxRef.current) {
+      nextPlayTimeRef.current = playCtxRef.current.currentTime;
+    }
   }, []);
 
   const stopAudioMeter = useCallback(() => {
@@ -120,17 +195,39 @@ export function useMayaVoice() {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (processorRef.current) {
+      processorRef.current.disconnect();
+      processorRef.current = null;
+    }
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((t) => t.stop());
       micStreamRef.current = null;
     }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
+    if (micCtxRef.current) {
+      micCtxRef.current.close().catch(() => {});
+      micCtxRef.current = null;
     }
     setAudioLevel(0);
     setBars(Array(BAR_COUNT).fill(0.14));
   }, []);
+
+  const stopLiveSocket = useCallback(() => {
+    liveModeRef.current = false;
+    setLiveConnected(false);
+    stopPlaybackQueue();
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+      wsRef.current = null;
+    }
+    if (playCtxRef.current) {
+      playCtxRef.current.close().catch(() => {});
+      playCtxRef.current = null;
+    }
+  }, [stopPlaybackQueue]);
 
   const stopActiveRecognition = useCallback(() => {
     if (activeRecRef.current) {
@@ -156,141 +253,119 @@ export function useMayaVoice() {
     }
   }, []);
 
-  const startSpeakingMeter = useCallback(() => {
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    const tick = (now: number) => {
-      if (stateRef.current !== "speaking") return;
-      const t = now / 180;
-      const nextBars = Array.from({ length: BAR_COUNT }, (_, i) => {
-        const wave =
-          Math.sin(t + i * 0.45) * 0.32 +
-          Math.sin(t * 1.7 + i * 0.9) * 0.22 +
-          0.42;
-        const centerBias = 1 - Math.abs(i - (BAR_COUNT - 1) / 2) / (BAR_COUNT / 1.7);
-        return Math.max(0.14, Math.min(1, wave * (0.45 + centerBias * 0.7)));
-      });
-      setBars(nextBars);
-      setAudioLevel(0.45 + Math.sin(t * 1.3) * 0.22);
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
+  const updateWaveformFromLevel = useCallback((lvl: number) => {
+    const t = performance.now() / 160;
+    const nextBars = Array.from({ length: BAR_COUNT }, (_, i) => {
+      const center = 1 - Math.abs(i - (BAR_COUNT - 1) / 2) / (BAR_COUNT / 1.55);
+      const wave = 0.65 + Math.sin(t + i * 0.55) * 0.25 + Math.cos(t * 1.6 - i * 0.4) * 0.15;
+      return Math.max(0.12, Math.min(1, lvl * 1.45 * wave * (0.4 + center * 0.8) + 0.08));
+    });
+    setAudioLevel(Math.min(1, lvl));
+    setBars(nextBars);
   }, []);
 
-  const startMicMeter = useCallback(async () => {
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (stateRef.current !== "listening") {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
+  const closeMaya = useCallback(
+    (withFarewell = false) => {
+      // Invalidate any in-flight Gemini Live handshake immediately.
+      sessionIdRef.current += 1;
+      isOpenRef.current = false;
+      turnTranscriptRef.current = "";
+
+      if (activateTimerRef.current) clearTimeout(activateTimerRef.current);
+      if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
+      if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+      if (closeDelayTimerRef.current) clearTimeout(closeDelayTimerRef.current);
+
+      stopActiveRecognition();
+      stopPlaybackQueue();
+      stopAudioMeter();
+
+      // Cut off incoming WebSocket audio immediately so Maya stops talking at once.
+      if (wsRef.current) {
+        try {
+          wsRef.current.onmessage = null;
+          wsRef.current.onclose = null;
+          wsRef.current.onerror = null;
+          wsRef.current.close();
+        } catch {
+          // Ignore close errors
+        }
+        wsRef.current = null;
       }
-      micStreamRef.current = stream;
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
-      analyser.smoothingTimeConstant = 0.78;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
+      liveModeRef.current = false;
+      setLiveConnected(false);
 
-      const tick = () => {
-        if (stateRef.current !== "listening") return;
-        analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i];
-        const avg = sum / data.length / 255;
-        setAudioLevel(Math.min(1, avg * 2.2));
-        const nextBars = Array.from({ length: BAR_COUNT }, (_, i) => {
-          const idx = Math.min(data.length - 1, Math.floor((i / BAR_COUNT) * data.length));
-          const val = data[idx] / 255;
-          return Math.max(0.14, Math.min(1, val * 1.35 + avg * 0.25));
-        });
-        setBars(nextBars);
-        rafRef.current = requestAnimationFrame(tick);
+      setState("closing");
+      const finish = () => {
+        if (playCtxRef.current) {
+          playCtxRef.current.close().catch(() => {});
+          playCtxRef.current = null;
+        }
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        setIsOpen(false);
+        setState("idle");
+        setLastResponse(null);
+        setUserTranscript("");
+        setError("");
       };
-      rafRef.current = requestAnimationFrame(tick);
-    } catch {
-      // Fallback gracefully — orb still animates softly even without mic meter permission
-    }
-  }, []);
 
-  const speak = useCallback(
+      if (withFarewell && typeof window !== "undefined" && "speechSynthesis" in window) {
+        const u = new SpeechSynthesisUtterance("You're welcome! Just say Hey Maya anytime.");
+        u.rate = 0.99;
+        u.pitch = 1.04;
+        if (selectedVoiceRef.current) u.voice = selectedVoiceRef.current;
+        u.onend = () => {
+          closingTimerRef.current = setTimeout(finish, 200);
+        };
+        u.onerror = () => finish();
+        window.speechSynthesis.speak(u);
+      } else {
+        closingTimerRef.current = setTimeout(finish, 420);
+      }
+    },
+    [stopActiveRecognition, stopAudioMeter, stopPlaybackQueue]
+  );
+
+  // Fallback text/STT -> REST -> speechSynthesis flow
+  const speakFallback = useCallback(
     (text: string, onDone?: () => void) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) {
         setState("speaking");
-        startSpeakingMeter();
-        setTimeout(() => {
-          stopAudioMeter();
-          onDone?.();
-        }, Math.min(4500, Math.max(1500, text.length * 38)));
+        setTimeout(() => onDone?.(), Math.min(4000, Math.max(1500, text.length * 36)));
         return;
       }
-
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = 0.99;
       utter.pitch = 1.04;
-      utter.volume = 1;
       utter.lang = selectedVoiceRef.current?.lang || "en-IN";
-      if (selectedVoiceRef.current) {
-        utter.voice = selectedVoiceRef.current;
-      }
+      if (selectedVoiceRef.current) utter.voice = selectedVoiceRef.current;
 
       utter.onstart = () => {
         setState("speaking");
-        startSpeakingMeter();
+        const tick = () => {
+          if (stateRef.current !== "speaking") return;
+          updateWaveformFromLevel(0.48 + Math.sin(performance.now() / 170) * 0.24);
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
       };
       utter.onend = () => {
-        stopAudioMeter();
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
         onDone?.();
       };
       utter.onerror = () => {
-        stopAudioMeter();
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
         onDone?.();
       };
       window.speechSynthesis.speak(utter);
     },
-    [startSpeakingMeter, stopAudioMeter]
+    [updateWaveformFromLevel]
   );
 
-  const closeMaya = useCallback(
-    (withFarewell = false) => {
-      stopActiveRecognition();
-      stopAudioMeter();
-      if (activateTimerRef.current) clearTimeout(activateTimerRef.current);
-      if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
-      if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
-
-      setState("closing");
-      const finishClose = () => {
-        if (typeof window !== "undefined" && "speechSynthesis" in window) {
-          window.speechSynthesis.cancel();
-        }
-        stopAudioMeter();
-        setIsOpen(false);
-        setState("idle");
-        setError("");
-      };
-
-      if (withFarewell) {
-        speak("You're welcome! Just say Hey Maya anytime.", () => {
-          closingTimerRef.current = setTimeout(finishClose, 260);
-        });
-      } else {
-        if (typeof window !== "undefined" && "speechSynthesis" in window) {
-          window.speechSynthesis.cancel();
-        }
-        closingTimerRef.current = setTimeout(finishClose, 420);
-      }
-    },
-    [speak, stopActiveRecognition, stopAudioMeter]
-  );
-
-  const processQuery = useCallback(
+  const processFallbackQuery = useCallback(
     async (queryText: string) => {
       const cleaned = queryText.trim();
       if (!cleaned) return;
@@ -303,10 +378,9 @@ export function useMayaVoice() {
       try {
         const res = await askMaya(cleaned);
         setLastResponse(res);
-
         if (res.closing) {
           setState("closing");
-          speak(res.reply, () => {
+          speakFallback(res.reply, () => {
             closingTimerRef.current = setTimeout(() => {
               setIsOpen(false);
               setState("idle");
@@ -314,93 +388,434 @@ export function useMayaVoice() {
           });
           return;
         }
-
-        speak(res.reply, () => {
+        speakFallback(res.reply, () => {
           if (isOpenRef.current && stateRef.current !== "closing") {
-            if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
-            // Brief natural pause before listening again so Maya doesn't catch her own echo.
             resumeTimerRef.current = setTimeout(() => {
               if (isOpenRef.current && stateRef.current !== "closing") {
                 startListeningRef.current?.();
               }
-            }, 380);
+            }, 360);
           }
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Could not reach Maya.";
-        setError(msg);
+        setError(err instanceof Error ? err.message : "Could not reach Maya.");
         setState("listening");
       }
     },
-    [speak, stopActiveRecognition, stopAudioMeter]
+    [speakFallback, stopActiveRecognition, stopAudioMeter]
   );
 
-  const startListening = useCallback(() => {
+  const startFallbackListening = useCallback(() => {
     const Ctor = getSpeechRecognitionCtor();
     setError("");
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
     stopActiveRecognition();
-    stopWakeRecognition();
-
     if (!Ctor) {
       setState("listening");
-      setError("Voice recognition is not supported in this browser. You can type your question below.");
+      setError("Voice recognition is not supported in this browser. Type your question below.");
       return;
     }
-
     setState("listening");
-    void startMicMeter();
-
     try {
       const rec = new Ctor();
       rec.continuous = false;
       rec.interimResults = true;
       rec.lang = "en-IN";
       activeRecRef.current = rec;
-
       let latestFinal = "";
       rec.onresult = (event) => {
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const chunk = event.results[i][0].transcript;
-          if (event.results[i].isFinal) {
-            latestFinal += ` ${chunk}`;
-          } else {
-            interim += chunk;
-          }
+          if (event.results[i].isFinal) latestFinal += ` ${chunk}`;
+          else interim += chunk;
         }
         const combined = (latestFinal || interim).trim();
         if (combined) setUserTranscript(combined);
-        if (latestFinal.trim()) {
-          void processQuery(latestFinal.trim());
-        }
+        if (latestFinal.trim()) void processFallbackQuery(latestFinal.trim());
       };
-
       rec.onerror = (ev) => {
         if (ev.error === "no-speech" || ev.error === "aborted") return;
-        stopAudioMeter();
-        setError(
-          ev.error === "not-allowed"
-            ? "Microphone access was denied. Enable mic permissions or type below."
-            : "Could not capture voice. Tap the mic to retry or type below."
-        );
+        setError("Microphone access denied or unavailable. Type your question below.");
       };
-
       rec.onend = () => {
         activeRecRef.current = null;
-        if (stateRef.current === "listening") {
-          stopAudioMeter();
-        }
       };
-
       rec.start();
     } catch {
-      stopAudioMeter();
-      setError("Could not start microphone listening. You can type your question below.");
+      setError("Could not start microphone listening. Type below.");
     }
-  }, [processQuery, startMicMeter, stopActiveRecognition, stopAudioMeter, stopWakeRecognition]);
+  }, [processFallbackQuery, stopActiveRecognition]);
+
+  // Connect to Gemini Live API WebSocket for real native-audio conversation!
+  const startGeminiLiveSession = useCallback(
+    async (mySessionId: number, initialQuery?: string): Promise<boolean> => {
+      try {
+        const sessionRes = await fetch("/api/maya/session", { method: "POST" });
+        const session = await sessionRes.json();
+        if (mySessionId !== sessionIdRef.current || !isOpenRef.current) return false;
+        if (!session.configured || !session.wsUrl) return false;
+
+        const ws = new WebSocket(session.wsUrl);
+        wsRef.current = ws;
+
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const playCtx = new AudioCtx({ sampleRate: 24000 });
+        playCtxRef.current = playCtx;
+        nextPlayTimeRef.current = playCtx.currentTime;
+
+        const playPcmChunk = (base64Pcm: string) => {
+          if (!playCtxRef.current) return;
+          const samples = base64Pcm24kToFloat32(base64Pcm);
+          const buf = playCtxRef.current.createBuffer(1, samples.length, 24000);
+          buf.getChannelData(0).set(samples);
+
+          let sq = 0;
+          for (let i = 0; i < samples.length; i += 4) sq += samples[i] * samples[i];
+          const rms = Math.sqrt(sq / Math.max(1, samples.length / 4));
+          updateWaveformFromLevel(Math.min(1, rms * 3.8));
+
+          const src = playCtxRef.current.createBufferSource();
+          src.buffer = buf;
+          src.connect(playCtxRef.current.destination);
+          const startAt = Math.max(playCtxRef.current.currentTime + 0.015, nextPlayTimeRef.current);
+          src.start(startAt);
+          nextPlayTimeRef.current = startAt + buf.duration;
+          activeSourcesRef.current.push(src);
+          src.onended = () => {
+            activeSourcesRef.current = activeSourcesRef.current.filter((x) => x !== src);
+            if (activeSourcesRef.current.length === 0 && liveModeRef.current && stateRef.current === "speaking") {
+              setState("listening");
+            }
+          };
+          if (stateRef.current !== "speaking") setState("speaking");
+        };
+
+        const streamMic = async () => {
+          if (!navigator.mediaDevices?.getUserMedia) return;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          if (!liveModeRef.current || !wsRef.current) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          micStreamRef.current = stream;
+          const micCtx = new AudioCtx();
+          micCtxRef.current = micCtx;
+          const source = micCtx.createMediaStreamSource(stream);
+          const processor = micCtx.createScriptProcessor(1024, 1, 1);
+          processorRef.current = processor;
+
+          processor.onaudioprocess = (e) => {
+            if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+            const input = e.inputBuffer.getChannelData(0);
+            let sq = 0;
+            for (let i = 0; i < input.length; i += 4) sq += input[i] * input[i];
+            const rms = Math.sqrt(sq / Math.max(1, input.length / 4));
+            if (stateRef.current === "listening") {
+              updateWaveformFromLevel(Math.min(1, rms * 5.2));
+            }
+            const down = downsampleTo16k(input, micCtx.sampleRate);
+            const pcmBase64 = floatToPcm16Base64(down);
+            wsRef.current.send(
+              JSON.stringify({
+                realtimeInput: {
+                  mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: pcmBase64 }],
+                },
+              })
+            );
+          };
+
+          source.connect(processor);
+          processor.connect(micCtx.destination);
+        };
+
+        return await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const failTimer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              stopLiveSocket();
+              resolve(false);
+            }
+          }, 5500);
+
+          ws.onopen = () => {
+            ws.send(
+              JSON.stringify({
+                setup: {
+                  model: session.model,
+                  generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    thinkingConfig: { thinkingBudget: 0 },
+                    speechConfig: {
+                      voiceConfig: {
+                        prebuiltVoiceConfig: { voiceName: session.voiceName || "Aoede" },
+                      },
+                    },
+                  },
+                  realtimeInputConfig: {
+                    automaticActivityDetection: {
+                      endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+                      silenceDurationMs: 350,
+                    },
+                  },
+                  inputAudioTranscription: {},
+                  outputAudioTranscription: {},
+                  systemInstruction: { parts: [{ text: session.systemInstruction }] },
+                  tools: session.toolDeclarations,
+                },
+              })
+            );
+          };
+
+          ws.onmessage = async (event) => {
+            let textData = "";
+            if (typeof event.data === "string") {
+              textData = event.data;
+            } else if (event.data instanceof Blob) {
+              textData = await event.data.text();
+            }
+            if (!textData) return;
+
+            let msg: Record<string, unknown>;
+            try {
+              msg = JSON.parse(textData);
+            } catch {
+              return;
+            }
+
+            if (mySessionId !== sessionIdRef.current || !isOpenRef.current) {
+              ws.close();
+              return;
+            }
+
+            if (msg.setupComplete) {
+              clearTimeout(failTimer);
+              liveModeRef.current = true;
+              setLiveConnected(true);
+              setState("listening");
+              settled = true;
+              resolve(true);
+              void streamMic().catch(() => {
+                if (mySessionId === sessionIdRef.current) {
+                  setError("Microphone access denied. You can still type to Maya below.");
+                }
+              });
+              if (initialQuery) {
+                ws.send(
+                  JSON.stringify({
+                    clientContent: {
+                      turns: [{ role: "user", parts: [{ text: initialQuery }] }],
+                      turnComplete: true,
+                    },
+                  })
+                );
+              }
+              return;
+            }
+
+            // Tool / function call from Gemini Live -> run against real Retail IQ backend!
+            const toolCall = msg.toolCall as
+              | { functionCalls?: Array<{ id: string; name: string; args?: Record<string, unknown> }> }
+              | undefined;
+            if (toolCall?.functionCalls?.length) {
+              setState("thinking");
+              const responses = [];
+              for (const fc of toolCall.functionCalls) {
+                if (fc.name === "closeAssistant") {
+                  responses.push({
+                    id: fc.id,
+                    name: fc.name,
+                    response: { result: { closed: true } },
+                  });
+                  ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+                  closeMaya(false);
+                  return;
+                }
+                try {
+                  const tr = await fetch("/api/maya/tool", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name: fc.name, args: fc.args || {} }),
+                  });
+                  const tj = await tr.json();
+                  if (tj.display) {
+                    setLastResponse({
+                      intent: fc.name,
+                      closing: false,
+                      title: tj.display.title || "Store Insights",
+                      reply: "",
+                      highlights: tj.display.highlights || [],
+                      items: tj.display.items || [],
+                      aiEnhanced: true,
+                    });
+                  }
+                  responses.push({
+                    id: fc.id,
+                    name: fc.name,
+                    response: { result: tj.result || {} },
+                  });
+                } catch {
+                  responses.push({
+                    id: fc.id,
+                    name: fc.name,
+                    response: { error: "Failed to fetch live store data" },
+                  });
+                }
+              }
+              ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+              return;
+            }
+
+            const serverContent = msg.serverContent as
+              | {
+                  interrupted?: boolean;
+                  turnComplete?: boolean;
+                  inputTranscription?: { text?: string };
+                  outputTranscription?: { text?: string };
+                  modelTurn?: {
+                    parts?: Array<{
+                      text?: string;
+                      thought?: boolean;
+                      inlineData?: { data?: string; mimeType?: string };
+                    }>;
+                  };
+                }
+              | undefined;
+
+            if (serverContent?.interrupted) {
+              stopPlaybackQueue();
+              setState("listening");
+              return;
+            }
+
+            if (serverContent?.turnComplete) {
+              turnTranscriptRef.current = "";
+            }
+
+            // Only update user transcript for the current turn (never internal thoughts).
+            if (serverContent?.inputTranscription?.text) {
+              const heard = serverContent.inputTranscription.text;
+              const nextTurn = `${turnTranscriptRef.current}${heard}`.replace(/^\s+/, "");
+              turnTranscriptRef.current = nextTurn;
+              // Allow only Latin/English characters + punctuation + ₹ (blocks Devanagari, Malayalam, Tamil, etc.).
+              if (/^[\u0000-\u024F\u2000-\u206F\u20B9\s]*$/.test(nextTurn)) {
+                setUserTranscript(nextTurn);
+              }
+
+              // Strip punctuation so "Bye, Maya!" or "Okay, bye!" always matches cleanly.
+              const normalized = nextTurn
+                .toLowerCase()
+                .replace(/[^a-z0-9\s]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+              const isHardStop =
+                /\b(stop it|stop maya|stop listening|stop talking|close maya|shut down|dismiss|quiet|bye|good bye|goodbye|by maya|buy maya|bye mya|bye maiya)\b/.test(
+                  normalized
+                );
+              const isThankYou =
+                /\b(thank you|thanks|ok maya thank|okay maya thank|see you)\b/.test(
+                  normalized
+                );
+
+              if (isHardStop) {
+                turnTranscriptRef.current = "";
+                closeMaya(false);
+                return;
+              }
+              if (isThankYou) {
+                turnTranscriptRef.current = "";
+                if (closeDelayTimerRef.current) clearTimeout(closeDelayTimerRef.current);
+                closeDelayTimerRef.current = setTimeout(() => {
+                  if (mySessionId === sessionIdRef.current && isOpenRef.current) {
+                    closeMaya(false);
+                  }
+                }, 380);
+                return;
+              }
+            }
+
+            // Do not display Maya's spoken text transcript on screen;
+            // only structured items/highlights from tool calls are shown.
+            const parts = serverContent?.modelTurn?.parts || [];
+            for (const part of parts) {
+              if (part.thought) continue;
+              if (part.inlineData?.data && part.inlineData.mimeType?.includes("audio")) {
+                playPcmChunk(part.inlineData.data);
+              }
+            }
+          };
+
+          ws.onerror = () => {
+            clearTimeout(failTimer);
+            if (!settled) {
+              settled = true;
+              stopLiveSocket();
+              resolve(false);
+            }
+          };
+
+          ws.onclose = () => {
+            clearTimeout(failTimer);
+            if (!settled) {
+              settled = true;
+              stopLiveSocket();
+              resolve(false);
+              return;
+            }
+            liveModeRef.current = false;
+            setLiveConnected(false);
+            stopAudioMeter();
+          };
+        });
+      } catch {
+        stopLiveSocket();
+        return false;
+      }
+    },
+    [closeMaya, stopAudioMeter, stopLiveSocket, stopPlaybackQueue, updateWaveformFromLevel]
+  );
+
+  const sendTextQuery = useCallback(
+    async (queryText: string) => {
+      const cleaned = queryText.trim();
+      if (!cleaned) return;
+      setUserTranscript(cleaned);
+
+    if (/\b(thank\s*you|thanks|bye|goodbye|stop\s*it|stop|close\s*maya)\b/i.test(cleaned) && cleaned.split(/\s+/).length <= 5) {
+        closeMaya(true);
+        return;
+      }
+
+      if (liveModeRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+        setState("thinking");
+        wsRef.current.send(
+          JSON.stringify({
+            clientContent: {
+              turns: [{ role: "user", parts: [{ text: cleaned }] }],
+              turnComplete: true,
+            },
+          })
+        );
+        return;
+      }
+
+      await processFallbackQuery(cleaned);
+    },
+    [closeMaya, processFallbackQuery]
+  );
+
+  const startListening = useCallback(() => {
+    if (liveModeRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+      stopPlaybackQueue();
+      setState("listening");
+      return;
+    }
+    startFallbackListening();
+  }, [startFallbackListening, stopPlaybackQueue]);
 
   useEffect(() => {
     startListeningRef.current = startListening;
@@ -408,36 +823,51 @@ export function useMayaVoice() {
 
   const openMaya = useCallback(
     (initialQuery?: string) => {
+      const mySessionId = ++sessionIdRef.current;
+      isOpenRef.current = true;
+      turnTranscriptRef.current = "";
       if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
       if (activateTimerRef.current) clearTimeout(activateTimerRef.current);
+      if (closeDelayTimerRef.current) clearTimeout(closeDelayTimerRef.current);
       stopWakeRecognition();
       setError("");
+      setLastResponse(null);
       setIsOpen(true);
       setState("activating");
       setUserTranscript(initialQuery || "");
 
-      activateTimerRef.current = setTimeout(() => {
-        if (initialQuery) {
-          void processQuery(initialQuery);
-        } else {
-          startListening();
+      // Brief settle so SpeechRecognition releases the mic before Gemini Live opens it.
+      activateTimerRef.current = setTimeout(async () => {
+        if (mySessionId !== sessionIdRef.current || !isOpenRef.current) return;
+        const connected = await startGeminiLiveSession(mySessionId, initialQuery);
+        if (mySessionId !== sessionIdRef.current || !isOpenRef.current) return;
+        if (!connected) {
+          if (initialQuery) {
+            void processFallbackQuery(initialQuery);
+          } else {
+            startFallbackListening();
+          }
         }
-      }, 620);
+      }, 150);
     },
-    [processQuery, startListening, stopWakeRecognition]
+    [processFallbackQuery, startFallbackListening, startGeminiLiveSession, stopWakeRecognition]
   );
 
   const interruptSpeaking = useCallback(() => {
+    stopPlaybackQueue();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
-    stopAudioMeter();
-    startListening();
-  }, [startListening, stopAudioMeter]);
+    if (liveModeRef.current) {
+      setState("listening");
+    } else {
+      startFallbackListening();
+    }
+  }, [startFallbackListening, stopPlaybackQueue]);
 
-  // Optional active-session "Hey Maya" wake-word listener
+  // "Hey Maya" wake-word listener — enabled by default once user interacts with the dashboard!
   useEffect(() => {
-    if (!wakeWordEnabled || isOpen || !voiceSupported) {
+    if (!wakeWordEnabled || !wakeArmed || isOpen || !voiceSupported) {
       stopWakeRecognition();
       return;
     }
@@ -446,8 +876,17 @@ export function useMayaVoice() {
     if (!Ctor) return;
 
     let cancelled = false;
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let permissionBlocked = false;
+
+    const scheduleRestart = (delayMs: number) => {
+      if (cancelled || permissionBlocked || isOpenRef.current || !wakeEnabledRef.current) return;
+      if (restartTimer) clearTimeout(restartTimer);
+      restartTimer = setTimeout(startWake, delayMs);
+    };
+
     const startWake = () => {
-      if (cancelled || isOpenRef.current || !wakeEnabledRef.current) return;
+      if (cancelled || permissionBlocked || isOpenRef.current || !wakeEnabledRef.current) return;
       try {
         const rec = new Ctor();
         rec.continuous = true;
@@ -458,41 +897,52 @@ export function useMayaVoice() {
         rec.onresult = (event) => {
           for (let i = event.resultIndex; i < event.results.length; i++) {
             const text = event.results[i][0].transcript.toLowerCase();
-            if (/\bhey\s+maya\b|\bok(?:ay)?\s+maya\b|\bhi\s+maya\b/.test(text)) {
-              const afterWake = text.split(/maya/i)[1]?.trim();
+            if (/\b(?:hey|hi|hello|ok(?:ay)?|a)\s+(?:maya|mya|miah|maiya)\b|\b(?:maya|maiya)\b/.test(text)) {
+              const now = Date.now();
+              if (now - lastWakeAtRef.current < 1500) return;
+              lastWakeAtRef.current = now;
+              const afterWake = text.split(/(?:maya|mya|miah|maiya)/i)[1]?.trim();
               stopWakeRecognition();
-              openMaya(afterWake && afterWake.length > 3 ? afterWake : undefined);
+              openMaya(afterWake && afterWake.length > 4 ? afterWake : undefined);
               return;
             }
           }
         };
 
-        rec.onend = () => {
-          if (!cancelled && !isOpenRef.current && wakeEnabledRef.current) {
-            setTimeout(startWake, 450);
+        rec.onerror = (ev) => {
+          if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            permissionBlocked = true;
+            return;
           }
+          scheduleRestart(600);
         };
-        rec.onerror = () => {
-          // Stop quietly if permission denied
+
+        rec.onend = () => {
+          scheduleRestart(420);
         };
+
         rec.start();
       } catch {
-        // Ignore start race errors
+        scheduleRestart(700);
       }
     };
 
-    startWake();
+    // Wait briefly after closing Maya so the previous audio stream fully releases the mic.
+    restartTimer = setTimeout(startWake, 450);
+
     return () => {
       cancelled = true;
+      if (restartTimer) clearTimeout(restartTimer);
       stopWakeRecognition();
     };
-  }, [wakeWordEnabled, isOpen, voiceSupported, openMaya, stopWakeRecognition]);
+  }, [wakeWordEnabled, wakeArmed, isOpen, voiceSupported, openMaya, stopWakeRecognition]);
 
   useEffect(() => {
     return () => {
       stopActiveRecognition();
       stopWakeRecognition();
       stopAudioMeter();
+      stopLiveSocket();
       if (activateTimerRef.current) clearTimeout(activateTimerRef.current);
       if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
@@ -500,12 +950,13 @@ export function useMayaVoice() {
         window.speechSynthesis.cancel();
       }
     };
-  }, [stopActiveRecognition, stopAudioMeter, stopWakeRecognition]);
+  }, [stopActiveRecognition, stopAudioMeter, stopLiveSocket, stopWakeRecognition]);
 
   return {
     state,
     isOpen,
     voiceSupported,
+    liveConnected,
     wakeWordEnabled,
     setWakeWordEnabled,
     userTranscript,
@@ -517,6 +968,6 @@ export function useMayaVoice() {
     closeMaya,
     startListening,
     interruptSpeaking,
-    sendTextQuery: processQuery,
+    sendTextQuery,
   };
 }
