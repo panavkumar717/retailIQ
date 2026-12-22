@@ -180,6 +180,8 @@ export function useMayaVoice(router?: PageRouterAdapter) {
   const startListeningRef = useRef<(() => void) | null>(null);
   const turnTranscriptRef = useRef<string>("");
   const sessionIdRef = useRef(0);
+  const turnGenRef = useRef(0);
+  const cancelledToolIdsRef = useRef<Set<string>>(new Set());
   const closeDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastWakeAtRef = useRef(0);
 
@@ -684,14 +686,30 @@ export function useMayaVoice(router?: PageRouterAdapter) {
               return;
             }
 
+            // Handle explicit tool call cancellations from Gemini Live when the user interrupts.
+            const cancellation = msg.toolCallCancellation as { ids?: string[] } | undefined;
+            if (cancellation?.ids?.length) {
+              for (const id of cancellation.ids) cancelledToolIdsRef.current.add(id);
+              return;
+            }
+
             // Tool / function call from Gemini Live -> run against real Retail IQ backend!
             const toolCall = msg.toolCall as
               | { functionCalls?: Array<{ id: string; name: string; args?: Record<string, unknown> }> }
               | undefined;
             if (toolCall?.functionCalls?.length) {
+              const myTurnGen = turnGenRef.current;
               setState("thinking");
               const responses = [];
               for (const fc of toolCall.functionCalls) {
+                if (
+                  mySessionId !== sessionIdRef.current ||
+                  myTurnGen !== turnGenRef.current ||
+                  cancelledToolIdsRef.current.has(fc.id)
+                ) {
+                  cancelledToolIdsRef.current.delete(fc.id);
+                  continue;
+                }
                 if (fc.name === "closeAssistant") {
                   responses.push({
                     id: fc.id,
@@ -708,7 +726,7 @@ export function useMayaVoice(router?: PageRouterAdapter) {
                   const args = (fc.args || {}) as Record<string, unknown>;
                   const stepId = `step_${fc.id}_${Date.now()}`;
                   const label = describeBrowserStep(fc.name, args);
-                  setTaskSteps((prev) => [...prev.slice(-6), { id: stepId, label, status: "running" }]);
+                  setTaskSteps((prev) => [...prev.slice(-3), { id: stepId, label, status: "running" }]);
 
                   // Smoothly dock Maya to the bottom corner on navigation/UI actions so the user sees the page live!
                   if (fc.name !== "inspectCurrentPage" && fc.name !== "getCurrentPageState") {
@@ -724,6 +742,9 @@ export function useMayaVoice(router?: PageRouterAdapter) {
                   };
 
                   const actionRes = await executeBrowserAction(fc.name, args, adapter);
+                  if (mySessionId !== sessionIdRef.current || myTurnGen !== turnGenRef.current) {
+                    return;
+                  }
                   if (actionRes.needsApproval) {
                     setTaskSteps((prev) =>
                       prev.map((s) =>
@@ -768,6 +789,9 @@ export function useMayaVoice(router?: PageRouterAdapter) {
                     body: JSON.stringify({ name: fc.name, args: fc.args || {} }),
                   });
                   const tj = await tr.json();
+                  if (mySessionId !== sessionIdRef.current || myTurnGen !== turnGenRef.current) {
+                    return;
+                  }
                   if (tj.display) {
                     setLastResponse({
                       intent: fc.name,
@@ -792,7 +816,14 @@ export function useMayaVoice(router?: PageRouterAdapter) {
                   });
                 }
               }
-              ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+              if (
+                responses.length > 0 &&
+                mySessionId === sessionIdRef.current &&
+                myTurnGen === turnGenRef.current &&
+                ws.readyState === WebSocket.OPEN
+              ) {
+                ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+              }
               return;
             }
 
@@ -813,6 +844,9 @@ export function useMayaVoice(router?: PageRouterAdapter) {
               | undefined;
 
             if (serverContent?.interrupted) {
+              // Invalidate any in-flight tool responses from the interrupted turn so they never replay.
+              turnGenRef.current += 1;
+              turnTranscriptRef.current = "";
               stopPlaybackQueue();
               setState("listening");
               return;

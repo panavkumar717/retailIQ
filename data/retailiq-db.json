@@ -368,7 +368,7 @@
       "mrp": 20,
       "discountPercent": 0,
       "manufacturingDate": "2026-09-16",
-      "expiryDate": "2026-12-15",
+      "expiryDate": "2026-12-30",
       "qrCodePayload": "{\"type\":\"RETAIL_IQ_BATCH\",\"batchId\":\"batch_03a\",\"productId\":\"prod_03\",\"batchNumber\":\"LYS-EXP-01\"}",
       "createdAt": "2026-11-20T15:25:21.897Z"
     },
@@ -1158,6 +1158,34 @@
     }
   ],
   "campaigns": [
+    {
+      "id": "camp_1797929231677",
+      "title": "Sankranti Special Store Offers",
+      "festival": "Sankranti",
+      "message": "Celebrate with fresh groceries and festive savings at our neighbourhood store!",
+      "startDate": "2026-12-22",
+      "endDate": "2026-12-29",
+      "products": [
+        {
+          "productId": "prod_01",
+          "productName": "Good Day Butter Biscuits",
+          "batchId": "batch_01a",
+          "originalPrice": 10,
+          "discountPercent": 10,
+          "offerPrice": 9
+        },
+        {
+          "productId": "prod_02",
+          "productName": "Parle-G Gold Glucose Biscuits",
+          "batchId": "batch_02a",
+          "originalPrice": 25,
+          "discountPercent": 12,
+          "offerPrice": 22
+        }
+      ],
+      "status": "active",
+      "createdAt": "2026-12-22T08:47:11.677Z"
+    },
     {
       "id": "camp_01",
       "title": "Festive Pantry & Beverages Saver",

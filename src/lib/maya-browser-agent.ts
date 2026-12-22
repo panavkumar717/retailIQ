@@ -464,7 +464,6 @@ export async function executeBrowserAction(
         return {
           ok: true,
           message: `Opened ${match.label} (${match.route}).`,
-          data: inspectCurrentPage(),
         };
       }
 
@@ -474,7 +473,7 @@ export async function executeBrowserAction(
         await waitForCondition(() => window.location.pathname !== prevPath, 1500, 40);
         await waitForPageReady(60);
         logMayaAudit({ tool: name, status: "ok", detail: "Went back to previous page" });
-        return { ok: true, message: "Went back to the previous page.", data: inspectCurrentPage() };
+        return { ok: true, message: `Went back to ${window.location.pathname}.` };
       }
 
       case "goForward": {
@@ -483,7 +482,7 @@ export async function executeBrowserAction(
         await waitForCondition(() => window.location.pathname !== prevPath, 1500, 40);
         await waitForPageReady(60);
         logMayaAudit({ tool: name, status: "ok", detail: "Went forward" });
-        return { ok: true, message: "Moved forward.", data: inspectCurrentPage() };
+        return { ok: true, message: `Moved forward to ${window.location.pathname}.` };
       }
 
       case "scrollPage": {
@@ -691,9 +690,9 @@ export async function executeBrowserAction(
         }
         highlightElement(el);
         el.click();
-        await waitForPageReady(280);
+        await waitForPageReady(90);
         logMayaAudit({ tool: name, target: label, status: "ok", detail: `Clicked "${label}"` });
-        return { ok: true, message: `Clicked "${label}".`, data: inspectCurrentPage() };
+        return { ok: true, message: `Clicked "${label}" on ${window.location.pathname}.` };
       }
 
       case "closeModal": {
