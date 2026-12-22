@@ -299,9 +299,9 @@ export default function BillsSalesPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header + Compact Today's Sales Section */}
-      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary tracking-tight">
             Counter Billing & Sales
@@ -384,10 +384,10 @@ export default function BillsSalesPage() {
         </div>
       )}
 
-      {/* Main POS Split: Left = Inventory Picker, Right = Current Bill + Compact Sales History */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Inventory Item Grid */}
-        <div className="lg:col-span-7 xl:col-span-8 retail-card p-4 sm:p-5 space-y-4">
+      {/* Main POS Split: Left = Inventory Picker, Right = Current Bill */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left: Inventory Item Grid (scrollable) */}
+        <div className="lg:col-span-7 xl:col-span-8 retail-card p-4 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
@@ -444,7 +444,7 @@ export default function BillsSalesPage() {
               No non-expired in-stock items match your filter.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1.5">
               {filteredProducts.map((item) => {
                 const { product, sellableQty, sellingPrice, mrp, discountPercent, earliestDays } =
                   item;
@@ -550,7 +550,7 @@ export default function BillsSalesPage() {
         {/* Right Side: Current Bill + Small Sales History */}
         <div className="lg:col-span-5 xl:col-span-4 space-y-4 lg:sticky lg:top-4">
           {/* Current Bill (Counter POS) */}
-          <div className="retail-card p-4 sm:p-5 space-y-4">
+          <div className="retail-card p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-border-warm pb-3">
               <div className="flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-accent-olive" />
@@ -585,7 +585,7 @@ export default function BillsSalesPage() {
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+              <div className="space-y-2.5 max-h-[240px] overflow-y-auto pr-1">
                 {cart.map((line) => {
                   const info = sellableMap.get(line.productId);
                   if (!info) return null;
@@ -717,7 +717,7 @@ export default function BillsSalesPage() {
       </div>
 
       {/* Horizontal Recent Sales History */}
-      <div className="retail-card p-4 sm:p-5 space-y-3">
+      <div className="retail-card p-4 space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Receipt className="w-4 h-4 text-accent-olive" />
@@ -735,11 +735,11 @@ export default function BillsSalesPage() {
             No sales recorded yet.
           </p>
         ) : (
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {sales.slice(0, 15).map((sale) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 max-h-[260px] overflow-y-auto pr-1.5">
+            {sales.slice(0, 30).map((sale) => (
               <div
                 key={sale.id}
-                className="min-w-[230px] max-w-[260px] shrink-0 p-3 rounded-xl bg-bg-main border border-border-warm flex flex-col justify-between gap-2"
+                className="p-3 rounded-xl bg-bg-main border border-border-warm flex flex-col justify-between gap-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="px-2 py-0.5 rounded-full bg-white border border-border-warm text-[10px] font-semibold text-ink-primary">

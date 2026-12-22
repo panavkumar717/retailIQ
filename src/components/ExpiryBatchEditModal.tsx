@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Clock, Percent, Trash2, X } from "lucide-react";
+import { AlertTriangle, Clock, GripHorizontal, Percent, Trash2, X } from "lucide-react";
+import { useDraggableModal } from "@/hooks/useDraggableModal";
 
 export interface ExpiryAlertItem {
   batchId: string;
@@ -78,6 +79,8 @@ export function ExpiryBatchEditModal({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [item, onClose]);
+
+  const { modalStyle, dragHandleProps, isDragging } = useDraggableModal(item?.batchId ?? null);
 
   if (!item) return null;
 
@@ -207,16 +210,24 @@ export function ExpiryBatchEditModal({
       onClick={onClose}
     >
       <div
-        className="bg-bg-card border border-border-strong rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in"
+        style={modalStyle}
+        className={`bg-bg-card border border-border-strong rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in ${
+          isDragging ? "select-none" : ""
+        }`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="expiry-edit-modal-title"
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 pb-4 border-b border-border-warm">
+        {/* Header — drag handle */}
+        <div
+          {...dragHandleProps}
+          title="Drag to move window"
+          className="flex items-start justify-between gap-3 pb-4 border-b border-border-warm cursor-grab active:cursor-grabbing select-none touch-none"
+        >
           <div>
             <div className="flex items-center gap-2 flex-wrap">
+              <GripHorizontal className="w-4 h-4 text-ink-muted shrink-0" />
               <h2
                 id="expiry-edit-modal-title"
                 className="text-lg font-semibold text-ink-primary"

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { GripHorizontal, ImagePlus, X } from "lucide-react";
 import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 import { validateMfdAndExpiry } from "@/lib/retail-logic";
+import { useDraggableModal } from "@/hooks/useDraggableModal";
 
 const CATEGORIES = [
   "Biscuits & Snacks",
@@ -68,6 +69,7 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
   const [form, setForm] = useState(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const { modalStyle, dragHandleProps, isDragging } = useDraggableModal(open);
 
   if (!open) return null;
 
@@ -118,11 +120,23 @@ export function AddProductModal({ open, onClose, onSaved }: AddProductModalProps
 
   return (
     <div className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4">
-      <div className="bg-bg-card border border-border-strong rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-ink-primary">
-            Add Product / New Stock Batch
-          </h2>
+      <div
+        style={modalStyle}
+        className={`bg-bg-card border border-border-strong rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-elevated animate-modal-in ${
+          isDragging ? "select-none" : ""
+        }`}
+      >
+        <div
+          {...dragHandleProps}
+          title="Drag to move window"
+          className="flex items-center justify-between mb-4 pb-2 border-b border-border-warm cursor-grab active:cursor-grabbing select-none touch-none"
+        >
+          <div className="flex items-center gap-2">
+            <GripHorizontal className="w-4 h-4 text-ink-muted shrink-0" />
+            <h2 className="text-lg font-semibold text-ink-primary">
+              Add Product / New Stock Batch
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
