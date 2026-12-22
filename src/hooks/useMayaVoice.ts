@@ -11,6 +11,8 @@ import {
 
 const BROWSER_TOOLS = new Set([
   "navigateToPage",
+  "addProductToBill",
+  "clickProductAction",
   "clickElement",
   "searchWebsite",
   "typeIntoField",
@@ -27,6 +29,10 @@ function describeBrowserStep(name: string, args: Record<string, unknown>): strin
   switch (name) {
     case "navigateToPage":
       return `Opening ${String(args.destination || "page")}`;
+    case "addProductToBill":
+      return `Adding ${Number(args.quantity) || 1} × ${String(args.productName || "item")} to bill`;
+    case "clickProductAction":
+      return `${String(args.action || "Clicking")} on "${String(args.productName || "product")}"`;
     case "clickElement":
       return `Clicking "${String(args.target || "element")}"`;
     case "searchWebsite":
@@ -300,6 +306,8 @@ export function useMayaVoice(router?: PageRouterAdapter) {
   const stopWakeRecognition = useCallback(() => {
     if (wakeRecRef.current) {
       try {
+        wakeRecRef.current.onresult = null;
+        wakeRecRef.current.onerror = null;
         wakeRecRef.current.onend = null;
         wakeRecRef.current.abort();
       } catch {
@@ -831,7 +839,7 @@ export function useMayaVoice(router?: PageRouterAdapter) {
                 .replace(/\s+/g, " ")
                 .trim();
               const isHardStop =
-                /\b(stop it|stop maya|stop listening|stop talking|close maya|shut down|dismiss|quiet|bye|good bye|goodbye|by maya|buy maya|bye mya|bye maiya)\b/.test(
+                /\b(stop it|stop maya|stop listening|stop talking|close maya|shut down|dismiss|quiet|bye|good bye|goodbye|by maya|buy maya|bye mya|bye maiya|sleep|go to sleep|maya sleep|sleep maya|good night|goodnight|take a break)\b/.test(
                   normalized
                 );
               const isThankYou =
@@ -887,6 +895,11 @@ export function useMayaVoice(router?: PageRouterAdapter) {
             liveModeRef.current = false;
             setLiveConnected(false);
             stopAudioMeter();
+            // If Gemini Live timed out / disconnected on the server while open,
+            // close Maya cleanly so the wake-word listener re-arms immediately.
+            if (mySessionId === sessionIdRef.current && isOpenRef.current && stateRef.current !== "closing") {
+              closeMaya(false);
+            }
           };
         });
       } catch {
@@ -941,6 +954,7 @@ export function useMayaVoice(router?: PageRouterAdapter) {
 
   const openMaya = useCallback(
     (initialQuery?: string) => {
+      if (isOpenRef.current && stateRef.current !== "closing") return;
       const mySessionId = ++sessionIdRef.current;
       isOpenRef.current = true;
       turnTranscriptRef.current = "";
@@ -986,7 +1000,8 @@ export function useMayaVoice(router?: PageRouterAdapter) {
     }
   }, [startFallbackListening, stopPlaybackQueue]);
 
-  // "Hey Maya" wake-word listener — enabled by default once user interacts with the dashboard!
+  // "Hey Maya" wake-word listener with proactive 60s recycle & tab-focus recovery
+  // so Chrome's silent ~5-minute SpeechRecognition timeout never kills Maya.
   useEffect(() => {
     if (!wakeWordEnabled || !wakeArmed || isOpen || !voiceSupported) {
       stopWakeRecognition();
@@ -998,16 +1013,26 @@ export function useMayaVoice(router?: PageRouterAdapter) {
 
     let cancelled = false;
     let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let recycleTimer: ReturnType<typeof setInterval> | null = null;
     let permissionBlocked = false;
+
+    const clearRestart = () => {
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+      }
+    };
 
     const scheduleRestart = (delayMs: number) => {
       if (cancelled || permissionBlocked || isOpenRef.current || !wakeEnabledRef.current) return;
-      if (restartTimer) clearTimeout(restartTimer);
+      clearRestart();
       restartTimer = setTimeout(startWake, delayMs);
     };
 
     const startWake = () => {
       if (cancelled || permissionBlocked || isOpenRef.current || !wakeEnabledRef.current) return;
+      // Cleanly dispose any previous instance before starting a fresh one.
+      stopWakeRecognition();
       try {
         const rec = new Ctor();
         rec.continuous = true;
@@ -1017,8 +1042,12 @@ export function useMayaVoice(router?: PageRouterAdapter) {
 
         rec.onresult = (event) => {
           for (let i = event.resultIndex; i < event.results.length; i++) {
-            const text = event.results[i][0].transcript.toLowerCase();
-            if (/\b(?:hey|hi|hello|ok(?:ay)?|a)\s+(?:maya|mya|miah|maiya)\b|\b(?:maya|maiya)\b/.test(text)) {
+            const text = event.results[i][0].transcript
+              .toLowerCase()
+              .replace(/[^a-z0-9\s]/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (/\b(?:hey|hi|hello|ok|okay|a)\s+(?:maya|mya|miah|maiya)\b|\b(?:maya|maiya)\b/.test(text)) {
               const now = Date.now();
               if (now - lastWakeAtRef.current < 1500) return;
               lastWakeAtRef.current = now;
@@ -1039,7 +1068,8 @@ export function useMayaVoice(router?: PageRouterAdapter) {
         };
 
         rec.onend = () => {
-          scheduleRestart(420);
+          wakeRecRef.current = null;
+          scheduleRestart(400);
         };
 
         rec.start();
@@ -1051,9 +1081,29 @@ export function useMayaVoice(router?: PageRouterAdapter) {
     // Wait briefly after closing Maya so the previous audio stream fully releases the mic.
     restartTimer = setTimeout(startWake, 450);
 
+    // Proactively recycle SpeechRecognition every 55s to prevent Chrome's silent ~5-min stall.
+    recycleTimer = setInterval(() => {
+      if (cancelled || permissionBlocked || isOpenRef.current || !wakeEnabledRef.current) return;
+      stopWakeRecognition();
+      scheduleRestart(250);
+    }, 55_000);
+
+    // Re-verify immediately when returning to this browser tab or window.
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible" && !isOpenRef.current && wakeEnabledRef.current) {
+        stopWakeRecognition();
+        scheduleRestart(300);
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
     return () => {
       cancelled = true;
-      if (restartTimer) clearTimeout(restartTimer);
+      clearRestart();
+      if (recycleTimer) clearInterval(recycleTimer);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
       stopWakeRecognition();
     };
   }, [wakeWordEnabled, wakeArmed, isOpen, voiceSupported, openMaya, stopWakeRecognition]);

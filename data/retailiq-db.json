@@ -1,8 +1,8 @@
 {
   "shop": {
     "id": "shop_default",
-    "name": "Annapurna Kirana & General Store",
-    "ownerName": "Rajesh Sharma",
+    "name": "Annapoorna stores",
+    "ownerName": "Panav",
     "businessType": "Grocery & General Store",
     "phone": "+91 98765 43210",
     "address": "14, Market Road, Indiranagar, Bengaluru 560038",
@@ -316,7 +316,7 @@
       "id": "batch_01a",
       "productId": "prod_01",
       "batchNumber": "GD-2026-A",
-      "quantity": 18,
+      "quantity": 17,
       "initialQuantity": 30,
       "purchasePrice": 8,
       "sellingPrice": 10,
@@ -346,7 +346,7 @@
       "id": "batch_02a",
       "productId": "prod_02",
       "batchNumber": "PG-2026-01",
-      "quantity": 40,
+      "quantity": 39,
       "initialQuantity": 60,
       "purchasePrice": 18,
       "sellingPrice": 22,
@@ -690,6 +690,28 @@
   ],
   "movements": [
     {
+      "id": "mov_732f6e3df8d54274",
+      "productId": "prod_01",
+      "productName": "Good Day Butter Biscuits",
+      "batchId": "batch_01a",
+      "batchNumber": "GD-2026-A",
+      "movementType": "OUT_SALE",
+      "quantityChange": -1,
+      "reason": "Customer order pickup - ORD-SFX8FFSH",
+      "createdAt": "2026-12-22T05:17:25.015Z"
+    },
+    {
+      "id": "mov_0d720bc88b914b6d",
+      "productId": "prod_02",
+      "productName": "Parle-G Gold Glucose Biscuits",
+      "batchId": "batch_02a",
+      "batchNumber": "PG-2026-01",
+      "movementType": "OUT_SALE",
+      "quantityChange": -1,
+      "reason": "Customer order pickup - ORD-SFX8FFSH",
+      "createdAt": "2026-12-22T05:17:25.015Z"
+    },
+    {
       "id": "mov_01",
       "productId": "prod_06",
       "productName": "Whole Wheat Sandwich Bread",
@@ -747,6 +769,41 @@
   ],
   "bills": [],
   "sales": [
+    {
+      "id": "sale_7c50643058fe438a",
+      "saleDate": "2026-12-22T05:17:25.015Z",
+      "totalAmount": 32,
+      "totalDiscount": 3,
+      "paymentMethod": "Cash",
+      "source": "customer_order",
+      "orderId": "ORD-SFX8FFSH",
+      "items": [
+        {
+          "id": "si_a200d5185598403a",
+          "productId": "prod_01",
+          "productName": "Good Day Butter Biscuits",
+          "batchId": "batch_01a",
+          "batchNumber": "GD-2026-A",
+          "quantity": 1,
+          "unitPrice": 10,
+          "purchasePrice": 8,
+          "discountAmount": 0,
+          "lineTotal": 10
+        },
+        {
+          "id": "si_dd5afb7e44714d35",
+          "productId": "prod_02",
+          "productName": "Parle-G Gold Glucose Biscuits",
+          "batchId": "batch_02a",
+          "batchNumber": "PG-2026-01",
+          "quantity": 1,
+          "unitPrice": 22,
+          "purchasePrice": 18,
+          "discountAmount": 3,
+          "lineTotal": 22
+        }
+      ]
+    },
     {
       "id": "sale_01",
       "saleDate": "2026-12-20T15:25:21.897Z",
@@ -1026,9 +1083,80 @@
       "createdAt": "2026-12-15T15:25:21.897Z"
     }
   ],
-  "orders": [],
-  "orderItems": [],
-  "reservations": [],
+  "orders": [
+    {
+      "id": "ORD-SFX8FFSH",
+      "shopId": "shop_default",
+      "customerName": "raj",
+      "customerPhone": "+917676501937",
+      "customerEmail": "khushidv676@gmail.com",
+      "status": "COMPLETED",
+      "totalAmount": 32,
+      "totalItems": 2,
+      "createdAt": "2026-12-22T05:11:38.792Z",
+      "expiresAt": "2026-12-22T07:11:38.792Z",
+      "qrTokenHash": "05fb7521fa38c7e59405a86b8df122801adb8254fd969b9f8e7e0eb715478471",
+      "accessTokenHash": "91c64d37dcc243556d473c4c49c823486a2e18e7acf01a9e1d795095bb907b9d",
+      "completedAt": "2026-12-22T05:17:25.015Z",
+      "qrTokenConsumedAt": "2026-12-22T05:17:25.015Z",
+      "saleId": "sale_7c50643058fe438a",
+      "paymentMethod": "Cash"
+    }
+  ],
+  "orderItems": [
+    {
+      "id": "oi_4cae00cefb964891",
+      "orderId": "ORD-SFX8FFSH",
+      "productId": "prod_01",
+      "productNameSnapshot": "Good Day Butter Biscuits",
+      "brandSnapshot": "Britannia",
+      "unitSnapshot": "packets",
+      "quantity": 1,
+      "unitPrice": 10,
+      "lineTotal": 10
+    },
+    {
+      "id": "oi_0284b92161b44007",
+      "orderId": "ORD-SFX8FFSH",
+      "productId": "prod_02",
+      "productNameSnapshot": "Parle-G Gold Glucose Biscuits",
+      "brandSnapshot": "Parle",
+      "unitSnapshot": "packets",
+      "quantity": 1,
+      "unitPrice": 22,
+      "lineTotal": 22
+    }
+  ],
+  "reservations": [
+    {
+      "id": "rsv_4556a822637e431c",
+      "orderId": "ORD-SFX8FFSH",
+      "orderItemId": "oi_4cae00cefb964891",
+      "productId": "prod_01",
+      "batchId": "batch_01a",
+      "batchNumberSnapshot": "GD-2026-A",
+      "reservedQuantity": 1,
+      "expiryDateSnapshot": "2026-12-22",
+      "status": "FULFILLED",
+      "createdAt": "2026-12-22T05:11:38.792Z",
+      "releasedAt": "2026-12-22T05:17:25.015Z",
+      "releaseReason": "FULFILLED"
+    },
+    {
+      "id": "rsv_795913bee8054541",
+      "orderId": "ORD-SFX8FFSH",
+      "orderItemId": "oi_0284b92161b44007",
+      "productId": "prod_02",
+      "batchId": "batch_02a",
+      "batchNumberSnapshot": "PG-2026-01",
+      "reservedQuantity": 1,
+      "expiryDateSnapshot": "2027-04-19",
+      "status": "FULFILLED",
+      "createdAt": "2026-12-22T05:11:38.792Z",
+      "releasedAt": "2026-12-22T05:17:25.015Z",
+      "releaseReason": "FULFILLED"
+    }
+  ],
   "campaigns": [
     {
       "id": "camp_01",
@@ -1065,6 +1193,15 @@
       ],
       "status": "active",
       "createdAt": "2026-12-18T15:25:21.897Z"
+    }
+  ],
+  "users": [
+    {
+      "id": "usr_1797916524270",
+      "fullName": "Panav",
+      "email": "you@gmail.com",
+      "passwordHash": "65c378a9363ac91d2de5126e5ad33cf7:36afdc87cfcd3ff11c1b9e031b7bf525a04039d00a1d2ac5043f13fa61c278e7",
+      "createdAt": "2026-12-22T05:15:24.385Z"
     }
   ]
 }
