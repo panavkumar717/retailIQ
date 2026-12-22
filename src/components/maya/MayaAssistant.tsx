@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Maximize2, Mic, MicOff, Minimize2, Send, Sparkles, Volume2, X } from "lucide-react";
 import { useMayaVoice } from "@/hooks/useMayaVoice";
@@ -54,6 +54,27 @@ export function MayaAssistant() {
   } = useMayaVoice(router);
 
   const [typedQuery, setTypedQuery] = useState("");
+
+  // Warm key routes when Maya opens so navigation feels instant.
+  useEffect(() => {
+    if (!isOpen) return;
+    const routes = [
+      "/dashboard",
+      "/inventory",
+      "/bills-sales",
+      "/expiry-alerts",
+      "/smart-suggestions",
+      "/promotions",
+      "/reports",
+    ];
+    for (const r of routes) {
+      try {
+        router.prefetch(r);
+      } catch {
+        // Ignore prefetch errors
+      }
+    }
+  }, [isOpen, router]);
 
   const handleTextSubmit = (e: React.FormEvent) => {
     e.preventDefault();

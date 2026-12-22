@@ -55,7 +55,7 @@ const TOOL_DECLARATIONS = [
       {
         name: "closeAssistant",
         description:
-          "Close and dismiss the Maya voice overlay when the user says thank you, thanks, bye, stop, stop it, close, or indicates they are finished.",
+          "Close, sleep, and dismiss the Maya voice overlay when the user says bye, goodbye, sleep, go to sleep, maya sleep, thank you, thanks, stop, stop it, close, or indicates they are finished.",
         parameters: { type: "OBJECT", properties: {} },
       },
       {
@@ -150,6 +150,32 @@ const TOOL_DECLARATIONS = [
         parameters: { type: "OBJECT", properties: {} },
       },
       {
+        name: "addProductToBill",
+        description:
+          "Fast single-step tool to add a product (with optional quantity) directly to the Counter Sale bill on /bills-sales. Navigates automatically if not already there.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            productName: { type: "STRING", description: "Product name to add, e.g. 'Parle-G', 'Amul Milk', 'Coca-Cola'." },
+            quantity: { type: "NUMBER", description: "Quantity to add (defaults to 1)." },
+          },
+          required: ["productName"],
+        },
+      },
+      {
+        name: "clickProductAction",
+        description:
+          "Click a specific action button (e.g. 'Add', 'Edit', 'Actions', 'QR', 'Delete Batch') inside a specific product's card or table row on the current page.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            productName: { type: "STRING", description: "Name of the product whose card or row contains the button." },
+            action: { type: "STRING", description: "Button label inside that product card/row, e.g. 'Add', 'Edit', 'QR', 'Delete Batch'." },
+          },
+          required: ["productName", "action"],
+        },
+      },
+      {
         name: "inspectCurrentPage",
         description:
           "Inspect the currently open page URL, heading, open modal, visible buttons, links, inputs, and dropdown options.",
@@ -175,28 +201,46 @@ export async function POST() {
     const expireTime = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(Date.now() + 2 * 60 * 1000).toISOString();
 
-    const tokenRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1alpha/auth_tokens?key=${encodeURIComponent(
-        apiKey
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(8000),
-        body: JSON.stringify({
-          uses: 1,
-          expireTime,
-          newSessionExpireTime,
-        }),
+    let tokenRes: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        tokenRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1alpha/auth_tokens?key=${encodeURIComponent(
+            apiKey
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(12000),
+            body: JSON.stringify({
+              uses: 1,
+              expireTime,
+              newSessionExpireTime,
+            }),
+          }
+        );
+        break;
+      } catch (err) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+        const msg = err instanceof Error ? err.message : "Network timeout";
+        console.warn("Gemini ephemeral token request timed out:", msg);
+        return NextResponse.json({
+          configured: false,
+          reason: "Gemini Live token request timed out. Falling back gracefully.",
+        });
       }
-    );
+    }
 
-    if (!tokenRes.ok) {
-      const errText = await tokenRes.text().catch(() => "");
-      console.warn("Gemini ephemeral token request failed:", tokenRes.status, errText.slice(0, 200));
+    if (!tokenRes || !tokenRes.ok) {
+      const status = tokenRes?.status ?? 504;
+      const errText = tokenRes ? await tokenRes.text().catch(() => "") : "";
+      console.warn("Gemini ephemeral token request failed:", status, errText.slice(0, 200));
       return NextResponse.json({
         configured: false,
-        reason: `Could not create Gemini Live session token (${tokenRes.status}).`,
+        reason: `Could not create Gemini Live session token (${status}).`,
       });
     }
 
@@ -212,11 +256,11 @@ export async function POST() {
       `You are Maya, a warm, genuinely human, intelligent AI Voice Copilot and live website operator for ${db.shop.name} inside Retail IQ.`,
       `You are speaking directly with ${db.shop.ownerName || "the store owner"} in real time.`,
       "The store owner speaks English (with an Indian accent and Indian brand/festival names like Diwali, Ugadi, atta, dal, paneer). ALWAYS interpret, respond, and transcribe strictly in English (Latin script) — never switch to Hindi or Devanagari unless explicitly asked.",
-      "You can PHYSICALLY operate the Retail IQ website using your browser tools: navigateToPage, clickElement, searchWebsite, typeIntoField, selectOption, scrollPage, goBack, goForward, closeModal, and inspectCurrentPage. Chain multiple tools automatically for multi-step commands (e.g., navigateToPage('inventory') then searchWebsite('Coca-Cola')).",
+      "You can PHYSICALLY operate the Retail IQ website using your browser tools: navigateToPage, addProductToBill, clickProductAction, clickElement, searchWebsite, typeIntoField, selectOption, scrollPage, goBack, goForward, closeModal, and inspectCurrentPage. Execute ONLY the user's MOST RECENT command — never repeat or re-execute earlier completed tasks. Execute actions immediately without calling inspectCurrentPage first unless you genuinely do not know what is on screen. Always prefer addProductToBill for adding items to the bill on Bills & Sales, and chain multiple tools smoothly for multi-step commands.",
       "For modifying business data, deleting records, submitting forms, or publishing campaigns, prepare the change and ask the user for confirmation — never bypass confirmation warnings returned by clickElement.",
       "Speak naturally like a sharp, friendly business partner — use contractions, warm tone, concise spoken pacing (1 to 3 sentences), and natural rupee phrasing.",
       "ALWAYS call the provided tool functions before stating any business numbers, revenue, profit, stock, expiry, or seasonal recommendations. NEVER invent or guess numbers.",
-      "If the user says 'thank you', 'thanks', 'bye', 'stop', 'stop it', or wants to close, immediately call the closeAssistant tool.",
+      "If the user says 'thank you', 'thanks', 'bye', 'goodbye', 'sleep', 'go to sleep', 'maya sleep', 'good night', 'stop', 'stop it', or wants to close, immediately call the closeAssistant tool.",
       `Store context: Today is ${today.todayDate}. Shop timezone is ${db.shop.timezone || "Asia/Kolkata"}.`,
     ].join(" ");
 

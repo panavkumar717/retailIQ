@@ -264,6 +264,30 @@ export function inspectCurrentPage() {
   };
 }
 
+function findCardOrRow(productName: string): HTMLElement | null {
+  const q = normalize(productName);
+  if (!q) return null;
+  const containers = Array.from(
+    document.querySelectorAll("tbody tr, main .retail-card, [class*='rounded-xl'][class*='border']")
+  ).filter((el) => isVisible(el)) as HTMLElement[];
+
+  // Prefer the smallest matching container (the specific product card/row, not a wrapper grid).
+  const matches = containers.filter((el) => normalize(el.textContent || "").includes(q));
+  if (matches.length === 0) {
+    const tokens = q.split(" ").filter((t) => t.length > 1);
+    const tokenMatches = containers
+      .map((el) => {
+        const text = normalize(el.textContent || "");
+        const score = tokens.filter((t) => text.includes(t)).length;
+        return { el, score, len: text.length };
+      })
+      .filter((m) => m.score >= Math.max(1, tokens.length - 1))
+      .sort((a, b) => b.score - a.score || a.len - b.len);
+    return tokenMatches[0]?.el || null;
+  }
+  return matches.sort((a, b) => (a.textContent?.length || 0) - (b.textContent?.length || 0))[0];
+}
+
 function findClickable(target: string): HTMLElement | null {
   const q = normalize(target);
   if (!q) return null;
@@ -289,6 +313,22 @@ function findClickable(target: string): HTMLElement | null {
 
   const partial = candidates.find((el) => normalize(getElementLabel(el)).includes(q));
   if (partial) return partial;
+
+  // Card/row-scoped fallback: e.g. "add parle g" -> finds "Add" inside the Parle-G card
+  const actionMatch = q.match(/^(add|edit|delete|remove|open|view|qr|actions?)\s+(.+)$/);
+  if (actionMatch) {
+    const [, act, namePart] = actionMatch;
+    const card = findCardOrRow(namePart);
+    if (card) {
+      const cardButtons = Array.from(
+        card.querySelectorAll("button, a[href], [role='button']")
+      ).filter((el) => isVisible(el)) as HTMLElement[];
+      const matchBtn =
+        cardButtons.find((b) => normalize(getElementLabel(b)).includes(act)) ||
+        cardButtons[0];
+      if (matchBtn) return matchBtn;
+    }
+  }
 
   // Token overlap fallback
   const tokens = q.split(" ").filter((t) => t.length > 1);
@@ -351,8 +391,29 @@ function findSelect(fieldHint: string): HTMLSelectElement | null {
   );
 }
 
-async function waitForPageReady(ms = 420) {
+async function waitForPageReady(ms = 90) {
   await new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitForCondition(fn: () => boolean, maxWaitMs = 2200, intervalMs = 40): Promise<boolean> {
+  const start = performance.now();
+  while (performance.now() - start < maxWaitMs) {
+    if (fn()) return true;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return fn();
+}
+
+async function waitForRoute(targetPath: string, maxWaitMs = 2600) {
+  const cleanTarget = targetPath.split("?")[0];
+  await waitForCondition(() => window.location.pathname === cleanTarget, maxWaitMs, 40);
+  // Let the new page render its first interactive control/heading.
+  await waitForCondition(
+    () => Boolean(document.querySelector("main h1, main button, main input, main table")),
+    1200,
+    40
+  );
+  await waitForPageReady(60);
 }
 
 export interface BrowserActionResult {
@@ -390,8 +451,10 @@ export async function executeBrowserAction(
             message: `I couldn't find a page matching "${destination}". Try Dashboard, Inventory, Bills & Sales, Expiry Alerts, Smart Suggestions, Promotions, Reports, Settings, QR Scanner, or Voice Entry.`,
           };
         }
-        router.push(match.route);
-        await waitForPageReady(520);
+        if (window.location.pathname !== match.route) {
+          router.push(match.route);
+          await waitForRoute(match.route);
+        }
         logMayaAudit({
           tool: name,
           target: match.route,
@@ -401,22 +464,25 @@ export async function executeBrowserAction(
         return {
           ok: true,
           message: `Opened ${match.label} (${match.route}).`,
-          data: inspectCurrentPage(),
         };
       }
 
       case "goBack": {
+        const prevPath = window.location.pathname;
         router.back();
-        await waitForPageReady(380);
+        await waitForCondition(() => window.location.pathname !== prevPath, 1500, 40);
+        await waitForPageReady(60);
         logMayaAudit({ tool: name, status: "ok", detail: "Went back to previous page" });
-        return { ok: true, message: "Went back to the previous page.", data: inspectCurrentPage() };
+        return { ok: true, message: `Went back to ${window.location.pathname}.` };
       }
 
       case "goForward": {
+        const prevPath = window.location.pathname;
         router.forward();
-        await waitForPageReady(380);
+        await waitForCondition(() => window.location.pathname !== prevPath, 1500, 40);
+        await waitForPageReady(60);
         logMayaAudit({ tool: name, status: "ok", detail: "Went forward" });
-        return { ok: true, message: "Moved forward.", data: inspectCurrentPage() };
+        return { ok: true, message: `Moved forward to ${window.location.pathname}.` };
       }
 
       case "scrollPage": {
@@ -431,16 +497,114 @@ export async function executeBrowserAction(
         } else {
           window.scrollBy({ top: Math.abs(amount), behavior: "smooth" });
         }
-        await waitForPageReady(240);
+        await waitForPageReady(60);
         logMayaAudit({ tool: name, target: direction, status: "ok", detail: `Scrolled ${direction}` });
         return { ok: true, message: `Scrolled ${direction}.` };
+      }
+
+      case "addProductToBill": {
+        const productName = String(args.productName || "").trim();
+        const qty = Math.max(1, Math.min(50, Math.floor(Number(args.quantity) || 1)));
+        if (!productName) {
+          return { ok: false, message: "Please specify which product to add to the bill." };
+        }
+        if (window.location.pathname !== "/bills-sales") {
+          router.push("/bills-sales");
+          await waitForRoute("/bills-sales");
+        }
+        // Wait for product cards or search bar on /bills-sales
+        await waitForCondition(
+          () => Boolean(findCardOrRow(productName) || findInput("search")),
+          2400,
+          40
+        );
+        let card = findCardOrRow(productName);
+        if (!card) {
+          const searchInp = findInput("search");
+          if (searchInp) {
+            setNativeValue(searchInp, productName);
+            await waitForCondition(() => Boolean(findCardOrRow(productName)), 1200, 40);
+            card = findCardOrRow(productName);
+          }
+        }
+        if (!card) {
+          return { ok: false, message: `I couldn't find "${productName}" in available counter stock.` };
+        }
+        const addBtn = Array.from(card.querySelectorAll("button")).find(
+          (b) => isVisible(b) && /\badd\b|\+/i.test(getElementLabel(b) || b.textContent || "")
+        ) as HTMLButtonElement | undefined;
+        if (!addBtn || addBtn.disabled) {
+          return { ok: false, message: `"${productName}" is currently out of stock or cannot be added.` };
+        }
+        highlightElement(addBtn);
+        for (let i = 0; i < qty; i++) {
+          if (addBtn.disabled) break;
+          addBtn.click();
+          await waitForPageReady(45);
+        }
+        logMayaAudit({
+          tool: name,
+          target: productName,
+          status: "ok",
+          detail: `Added ${qty} × ${productName} to bill`,
+        });
+        return {
+          ok: true,
+          message: `Added ${qty} × ${productName} to the bill.`,
+        };
+      }
+
+      case "clickProductAction": {
+        const productName = String(args.productName || "").trim();
+        const action = String(args.action || "").trim();
+        const card = findCardOrRow(productName);
+        if (!card) {
+          return { ok: false, message: `I couldn't find "${productName}" on the current page.` };
+        }
+        const btns = Array.from(card.querySelectorAll("button, a[href], [role='button']")).filter((el) =>
+          isVisible(el)
+        ) as HTMLElement[];
+        const targetBtn =
+          btns.find((b) => normalize(getElementLabel(b)).includes(normalize(action))) ||
+          (action ? null : btns[0]);
+        if (!targetBtn) {
+          return {
+            ok: false,
+            message: `I found "${productName}", but couldn't find a "${action}" button inside it.`,
+          };
+        }
+        const label = getElementLabel(targetBtn) || action;
+        if (isSensitiveAction(label) && !options.confirmed) {
+          logMayaAudit({
+            tool: name,
+            target: `${productName}: ${label}`,
+            status: "blocked",
+            detail: "Awaiting explicit user approval",
+          });
+          return {
+            ok: false,
+            needsApproval: true,
+            approvalSummary: `${label} on "${productName}"`,
+            message: `This action ("${label}" on "${productName}") modifies or deletes data. Please confirm before I proceed.`,
+          };
+        }
+        highlightElement(targetBtn);
+        targetBtn.click();
+        await waitForPageReady(90);
+        logMayaAudit({
+          tool: name,
+          target: `${productName}: ${label}`,
+          status: "ok",
+          detail: `Clicked "${label}" on "${productName}"`,
+        });
+        return { ok: true, message: `Clicked "${label}" on "${productName}".` };
       }
 
       case "searchWebsite": {
         const query = String(args.query || "").trim();
         let searchInput = findInput("search");
         if (!searchInput) {
-          await waitForPageReady(500);
+          await waitForCondition(() => Boolean(findInput("search")), 1600, 40);
           searchInput = findInput("search");
         }
         if (!searchInput) {
@@ -526,9 +690,9 @@ export async function executeBrowserAction(
         }
         highlightElement(el);
         el.click();
-        await waitForPageReady(280);
+        await waitForPageReady(90);
         logMayaAudit({ tool: name, target: label, status: "ok", detail: `Clicked "${label}"` });
-        return { ok: true, message: `Clicked "${label}".`, data: inspectCurrentPage() };
+        return { ok: true, message: `Clicked "${label}" on ${window.location.pathname}.` };
       }
 
       case "closeModal": {
