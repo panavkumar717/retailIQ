@@ -24,6 +24,7 @@ import {
   DiscountRecommendation,
   ProductWithBatches,
 } from "@/types/retail";
+import { AI_COMBO_SUGGESTIONS, AiComboSuggestion } from "@/data/ai-combos";
 import { daysUntilExpiry } from "@/lib/retail-logic";
 import { ProductThumbnail } from "@/components/ui/ProductThumbnail";
 
@@ -72,6 +73,55 @@ export default function SmartSuggestionsPage() {
   const [comboPrice, setComboPrice] = useState("");
   const [comboNote, setComboNote] = useState("");
   const [savingCombo, setSavingCombo] = useState(false);
+  const [comboPanel, setComboPanel] = useState<"pick" | "ai" | "published">("pick");
+  const [showAiCombos, setShowAiCombos] = useState(false);
+  const [aiComboLoading, setAiComboLoading] = useState(false);
+  const [publishingAiId, setPublishingAiId] = useState<string | null>(null);
+
+  const handleRunAiCombos = () => {
+    setComboPanel("ai");
+    setAiComboLoading(true);
+    setShowAiCombos(false);
+    setTimeout(() => {
+      setAiComboLoading(false);
+      setShowAiCombos(true);
+    }, 380);
+  };
+
+  const loadAiComboIntoBuilder = (combo: AiComboSuggestion) => {
+    setComboName(combo.name);
+    setComboItems(combo.items.map((it) => ({ productId: it.productId, quantity: it.quantity })));
+    setComboPrice(String(combo.comboPrice));
+    setComboNote(combo.note);
+    setNotice(`Loaded "${combo.name}" into the Bundle Ticket.`);
+  };
+
+  const publishAiCombo = async (combo: AiComboSuggestion) => {
+    setPublishingAiId(combo.id);
+    setErrorMsg("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/combos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: combo.name,
+          items: combo.items.map((it) => ({ productId: it.productId, quantity: it.quantity })),
+          comboPrice: combo.comboPrice,
+          note: combo.note,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setErrorMsg(json.error || "Failed to publish AI combo.");
+        return;
+      }
+      setNotice(`Published AI combo "${json.combo.name}"!`);
+      await loadAll();
+    } finally {
+      setPublishingAiId(null);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -788,44 +838,236 @@ export default function SmartSuggestionsPage() {
         </div>
       )}
 
-      {/* TAB 2: COMBO STUDIO */}
+      {/* TAB 2: COMBO STUDIO — Compact No-Scroll Workspace */}
       {activeTab === "combos" && (
-        <div className="space-y-5 animate-fade-in-up">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left: Visual Product Picker */}
-            <div className="lg:col-span-7 xl:col-span-8 retail-card p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-ink-primary flex items-center gap-2">
-                    <PackageCheck className="w-4 h-4 text-accent-olive" />
-                    <span>Pick Products for Bundle</span>
-                    <span className="text-xs font-normal text-ink-secondary">
-                      ({filteredComboProducts.length} items)
-                    </span>
-                  </h2>
-                  <p className="text-xs text-ink-secondary mt-0.5">
-                    Tap &quot;Add&quot; on 2 or more products to assemble your combo offer.
-                  </p>
-                </div>
-
-                <div className="relative w-full sm:w-60">
-                  <Search className="w-4 h-4 text-ink-secondary absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={comboSearch}
-                    onChange={(e) => setComboSearch(e.target.value)}
-                    placeholder="Search products..."
-                    className="retail-input pl-9 py-2 text-xs w-full"
-                  />
-                </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start animate-fade-in-up">
+          {/* Left: Unified Tabbed Workspace (Pick Products / AI Combos / Published) */}
+          <div className="lg:col-span-7 xl:col-span-8 retail-card p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-warm">
+              <div className="inline-flex items-center rounded-lg border border-border-warm bg-bg-secondary p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setComboPanel("pick")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    comboPanel === "pick"
+                      ? "bg-white text-ink-primary shadow-sm"
+                      : "text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  Pick Products ({filteredComboProducts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComboPanel("ai")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors inline-flex items-center gap-1 ${
+                    comboPanel === "ai"
+                      ? "bg-white text-ink-primary shadow-sm"
+                      : "text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3 text-accent-amber" />
+                  AI Combos ({AI_COMBO_SUGGESTIONS.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComboPanel("published")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    comboPanel === "published"
+                      ? "bg-white text-ink-primary shadow-sm"
+                      : "text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  Published ({combos.length})
+                </button>
               </div>
 
-              {filteredComboProducts.length === 0 ? (
+              <div className="flex items-center gap-2">
+                {comboPanel === "pick" && (
+                  <div className="relative w-44 sm:w-52">
+                    <Search className="w-3.5 h-3.5 text-ink-secondary absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={comboSearch}
+                      onChange={(e) => setComboSearch(e.target.value)}
+                      placeholder="Search products..."
+                      className="retail-input pl-8 py-1.5 text-xs w-full"
+                    />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRunAiCombos}
+                  disabled={aiComboLoading}
+                  className="retail-btn-accent py-1.5 px-3 text-xs shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{aiComboLoading ? "Generating..." : "Run AI"}</span>
+                </button>
+              </div>
+            </div>
+
+            {comboPanel === "ai" && (
+              <div className="max-h-[450px] overflow-y-auto pr-1">
+                {aiComboLoading ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <div key={i} className="h-36 rounded-xl bg-bg-secondary/70 animate-pulse" />
+                    ))}
+                  </div>
+                ) : !showAiCombos ? (
+                  <div className="py-12 text-center space-y-3 border border-dashed border-border-warm rounded-xl">
+                    <Sparkles className="w-7 h-7 text-accent-amber mx-auto" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-ink-primary">
+                        Generate Margin-Safe Combos
+                      </p>
+                      <p className="text-xs text-ink-secondary max-w-sm mx-auto">
+                        Click Run AI to view curated bundles built from your current active inventory.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRunAiCombos}
+                      className="retail-btn-accent py-2 px-4 text-xs"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> Run AI
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {AI_COMBO_SUGGESTIONS.map((combo) => (
+                      <div
+                        key={combo.id}
+                        className="p-3.5 rounded-xl bg-bg-main/70 border border-border-warm hover:bg-white hover:border-accent-olive/50 hover:shadow-card transition-all duration-200 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-amber-soft text-accent-amber border border-accent-amber/20">
+                              {combo.tag}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-status-success-bg text-status-success tabular-nums">
+                              Save ₹{combo.savings}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-semibold text-ink-primary leading-snug">
+                            {combo.name}
+                          </h3>
+                          <ul className="space-y-0.5 text-[11px] text-ink-secondary">
+                            {combo.items.map((it) => (
+                              <li key={it.productId} className="truncate">
+                                • {it.quantity} × {it.productName}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="space-y-2 pt-2 border-t border-border-warm">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div>
+                              <span className="text-[11px] text-ink-muted line-through mr-1.5 tabular-nums">
+                                ₹{combo.regularTotal}
+                              </span>
+                              <span className="text-sm font-bold text-accent-olive tabular-nums">
+                                ₹{combo.comboPrice}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-medium text-status-success tabular-nums">
+                              Profit ₹{combo.estimatedProfit}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => loadAiComboIntoBuilder(combo)}
+                              className="retail-btn-secondary py-1.5 px-2 text-[11px]"
+                            >
+                              Load
+                            </button>
+                            <button
+                              type="button"
+                              disabled={publishingAiId === combo.id}
+                              onClick={() => void publishAiCombo(combo)}
+                              className="retail-btn-primary py-1.5 px-2 text-[11px]"
+                            >
+                              {publishingAiId === combo.id ? "Saving..." : "Publish"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {comboPanel === "published" && (
+              <div className="max-h-[450px] overflow-y-auto pr-1">
+                {combos.length === 0 ? (
+                  <p className="text-xs text-ink-secondary py-12 text-center bg-bg-main/50 rounded-xl border border-dashed border-border-warm">
+                    No combo offers published yet. Pick 2 or more products or run AI to create your first bundle.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {combos.map((c) => (
+                      <div
+                        key={c.id}
+                        className="p-3.5 rounded-xl bg-bg-main/60 border border-border-warm hover:bg-white hover:border-accent-sage hover:shadow-card transition-all duration-200 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-ink-primary truncate">
+                              {c.name}
+                            </p>
+                            {c.note && (
+                              <p className="text-[11px] text-ink-secondary mt-0.5 truncate">
+                                {c.note}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCombo(c.id)}
+                            className="p-1.5 text-ink-muted hover:text-status-danger rounded-lg hover:bg-status-danger-bg transition-colors shrink-0"
+                            title="Delete combo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {c.items.map((i, idx) => (
+                            <span
+                              key={`${c.id}-${idx}`}
+                              className="px-2 py-0.5 rounded-md bg-white border border-border-warm text-[11px] font-medium text-ink-primary"
+                            >
+                              {i.productName} ×{i.quantity}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-dashed border-border-strong">
+                          <span className="text-ink-secondary tabular-nums">
+                            <span className="line-through">{formatINR(c.regularTotal)}</span>{" "}
+                            →{" "}
+                            <span className="text-sm font-bold text-accent-olive">
+                              {formatINR(c.comboPrice)}
+                            </span>
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-status-success-bg text-status-success text-[11px] font-semibold tabular-nums">
+                            Save {formatINR(c.savings)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {comboPanel === "pick" && (
+              filteredComboProducts.length === 0 ? (
                 <div className="py-12 text-center text-xs text-ink-secondary border border-dashed border-border-warm rounded-xl">
                   No products match your search.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[540px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[450px] overflow-y-auto pr-1">
                   {filteredComboProducts.map((p) => {
                     const qty = comboQtyMap.get(p.id) || 0;
                     const activeQty = activeStockMap.get(p.id) ?? 0;
@@ -915,10 +1157,11 @@ export default function SmartSuggestionsPage() {
                     );
                   })}
                 </div>
-              )}
-            </div>
+              )
+            )}
+          </div>
 
-            {/* Right: Voucher / Bundle Ticket Studio */}
+          {/* Right: Voucher / Bundle Ticket Studio */}
             <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-4">
               <div className="retail-card overflow-hidden">
                 <div className="bg-bg-sidebar text-white px-5 py-3.5 flex items-center justify-between">
@@ -1127,80 +1370,6 @@ export default function SmartSuggestionsPage() {
                 </form>
               </div>
             </div>
-          </div>
-
-          {/* Full-Width Published Combo Offers Shelf */}
-          <div className="retail-card p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm sm:text-base font-semibold text-ink-primary flex items-center gap-2">
-                <Tag className="w-4 h-4 text-accent-amber" />
-                <span>Published Combo Offers</span>
-              </h2>
-              <span className="text-xs text-ink-secondary tabular-nums">
-                {combos.length} active
-              </span>
-            </div>
-
-            {combos.length === 0 ? (
-              <p className="text-xs text-ink-secondary py-6 text-center bg-bg-main/50 rounded-xl border border-dashed border-border-warm">
-                No combo offers published yet. Pick 2 or more products above to create your first bundle.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {combos.map((c) => (
-                  <div
-                    key={c.id}
-                    className="p-4 rounded-xl bg-bg-main/60 border border-border-warm hover:bg-white hover:border-accent-sage hover:shadow-card transition-all duration-200 flex flex-col justify-between gap-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-ink-primary truncate">
-                          {c.name}
-                        </p>
-                        {c.note && (
-                          <p className="text-[11px] text-ink-secondary mt-0.5 truncate">
-                            {c.note}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCombo(c.id)}
-                        className="p-1.5 text-ink-muted hover:text-status-danger rounded-lg hover:bg-status-danger-bg transition-colors shrink-0"
-                        title="Delete combo"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {c.items.map((i, idx) => (
-                        <span
-                          key={`${c.id}-${idx}`}
-                          className="px-2 py-0.5 rounded-md bg-white border border-border-warm text-[11px] font-medium text-ink-primary"
-                        >
-                          {i.productName} ×{i.quantity}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-xs pt-2.5 border-t border-dashed border-border-strong">
-                      <span className="text-ink-secondary tabular-nums">
-                        <span className="line-through">{formatINR(c.regularTotal)}</span>{" "}
-                        →{" "}
-                        <span className="text-sm font-bold text-accent-olive">
-                          {formatINR(c.comboPrice)}
-                        </span>
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-status-success-bg text-status-success text-[11px] font-semibold tabular-nums">
-                        Save {formatINR(c.savings)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       )}
     </div>
